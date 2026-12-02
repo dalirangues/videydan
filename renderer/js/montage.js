@@ -194,15 +194,20 @@ const Montage = {
     const card = (text, sub, accent) => ({ id: uid(), type: 'title', text, sub, dur: 3, bg: st.bg || '#0f2747', fg: '#ffffff', accent: accent || '#2f8cff', align: 'center', fadeIn: true, fadeOut: true });
     if (o.cover) {
       const H = App.p.teams.home.name, A = App.p.meta.rival || App.p.teams.away.name;
-      this.m.track.push(card(`${H} vs ${A}`, [App.p.meta.competicion, App.p.meta.fecha].filter(Boolean).join(' · '), App.p.teams.home.color));
+      const title = (o.coverTitle || '').trim() || `${H} vs ${A}`;
+      const sub = o.coverSub != null ? o.coverSub.trim() : [App.p.meta.competicion, App.p.meta.fecha].filter(Boolean).join(' · ');
+      this.m.track.push({ ...card(title, sub, App.p.teams.home.color), dur: 4 });
     }
+    // Pausa al cambiar de botón: pantalla con el nombre del botón sobre su color
+    const pause = o.pause != null ? Number(o.pause) : (o.groupTitles ? 3 : 0);
     let lastCat = null;
-    for (const e of list) {
+    list.forEach((e, i) => {
       const c = catById(e.cat) || { name: '', color: '#2f8cff' };
       const title = labelOf(e);
-      if (o.order === 'cat' && o.groupTitles && e.cat !== lastCat) {
-        const n = list.filter((x) => x.cat === e.cat).length;
-        this.m.track.push(card(c.name, `${n} secuencia${n > 1 ? 's' : ''}`, c.color));
+      if (pause > 0 && e.cat !== lastCat) {
+        let n = 0;
+        for (let j = i; j < list.length && list[j].cat === e.cat; j++) n++;
+        this.m.track.push({ ...card(c.name, `${catAbbr(c)} · ${n} secuencia${n > 1 ? 's' : ''}`, c.color), dur: pause, bg: darkHex(c.color, 0.6), sep: true });
       }
       lastCat = e.cat;
       if (o.perTitle) this.m.track.push({ ...card(title, `${teamName(e.team)} · ${fmtTime(e.t)}`, c.color), dur: 2.5, fadeOut: false });
@@ -216,7 +221,7 @@ const Montage = {
         // Pegado a su clip: si se mueve el vídeo, el rótulo va con él
         this.m.texts.push({ id: uid(), type: 'text', text, sub, clip: clip.id, offset: 0, dur: Math.min(o.rotDur, this.dur(clip)), ...st, accent: c.color });
       }
-    }
+    });
     this.render();
     this.seek(0);
     toast(`${list.length} secuencia(s) en el montaje. Arrastra para reordenar; los rótulos van pegados a su vídeo.`, null, 6000);
@@ -241,19 +246,38 @@ const Montage = {
       el('option', { value: 'none', text: 'Sin rótulos' }),
     ]);
     const rotDur = el('input', { type: 'number', min: '1', max: '30', step: '0.5', value: '4' });
-    const groupTitles = el('input', { type: 'checkbox' });
-    groupTitles.checked = true;
+    const pause = el('select', {}, [
+      el('option', { value: '0', text: 'Sin pausa' }),
+      el('option', { value: '2', text: '2 segundos' }),
+      el('option', { value: '3', text: '3 segundos (recomendado)' }),
+      el('option', { value: '4', text: '4 segundos' }),
+    ]);
+    pause.value = '3';
     const cover = el('input', { type: 'checkbox' });
     cover.checked = true;
+    // Título de la portada: por defecto, el nombre del vídeo importado (análisis o scouting)
+    const videoName = String(App.p.video || '').split(/[\\/]/).pop().replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const coverTitle = el('input', { type: 'text', value: videoName || App.p.name || '', placeholder: 'Título de la portada' });
+    const coverSub = el('input', { type: 'text', value: [App.p.meta.competicion, App.p.meta.fecha].filter(Boolean).join(' · '), placeholder: 'Segunda línea (opcional): competición, fecha, «Scouting»…' });
+    // Vista previa de la portada (se actualiza al escribir)
+    const prev = el('canvas', { width: 640, height: 360, class: 'cover-preview', title: 'Así se verá la portada del vídeo' });
+    const st0 = this.textStyle();
+    const drawPrev = () => {
+      const H = App.p.teams.home.name, A = App.p.meta.rival || App.p.teams.away.name;
+      drawTitleCard(prev.getContext('2d'), 640, 360, { text: coverTitle.value.trim() || `${H} vs ${A}`, sub: coverSub.value.trim(), bg: st0.bg || '#0f2747', fg: '#ffffff', accent: App.p.teams.home.color || '#2f8cff', align: 'center' });
+    };
+    coverTitle.addEventListener('input', drawPrev);
+    coverSub.addEventListener('input', drawPrev);
+    setTimeout(drawPrev, 0);
+    const coverBox = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' } }, [coverTitle, coverSub, prev]);
+    cover.addEventListener('change', () => { coverBox.style.opacity = cover.checked ? '1' : '.4'; coverTitle.disabled = coverSub.disabled = !cover.checked; });
     const mode = el('select', {}, [el('option', { value: 'replace', text: 'Sustituir el montaje actual' }), el('option', { value: 'append', text: 'Añadir al final del montaje actual' })]);
     if (!this.m.track.length) mode.value = 'replace';
-    const gtRow = el('label', { class: 'inline' }, [groupTitles, 'Pantalla de titular al empezar cada botón']);
-    const syncGt = () => { gtRow.style.opacity = order.value === 'cat' ? '1' : '.4'; groupTitles.disabled = order.value !== 'cat'; };
-    order.onchange = syncGt; syncGt();
     const form = el('div', { class: 'form' }, [
       el('label', { text: 'Secuencias' }), src,
       el('label', { text: 'Orden' }), order,
-      el('label', { text: 'Titulares' }), el('div', {}, [el('label', { class: 'inline' }, [cover, 'Portada al principio (partido, competición y fecha)']), el('br'), gtRow]),
+      el('label', { text: 'Pausa al cambiar de botón' }), el('div', {}, [pause, el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Pantalla con el nombre del botón (sobre su color) cada vez que cambia el tipo de jugada, para que se note el cambio.' })]),
+      el('label', { text: 'Portada' }), el('div', {}, [el('label', { class: 'inline' }, [cover, 'Poner una portada al principio']), coverBox]),
       el('label', { text: 'Rótulos' }), rot,
       el('label', { text: 'Duración rótulo (s)' }), rotDur,
       el('label', { text: 'Montaje actual' }), mode,
@@ -276,7 +300,7 @@ const Montage = {
         await this.addSequences(evs, {
           order: src.value.startsWith('pl:') && order.value === 'time' ? 'keep' : order.value,
           rotulo: rot.value, rotDur: clamp(Number(rotDur.value) || 4, 1, 30),
-          groupTitles: groupTitles.checked && order.value === 'cat', cover: cover.checked, replace: mode.value === 'replace',
+          pause: Number(pause.value), cover: cover.checked, coverTitle: coverTitle.value, coverSub: coverSub.value, replace: mode.value === 'replace',
         });
       } },
     ], { width: '640px' });
@@ -451,7 +475,7 @@ const Montage = {
     for (const { it, start } of this.starts()) {
       const d = this.dur(it);
       const name = it.type === 'clip' ? (it.name || (this.binItem(it.src) || {}).name || 'Clip') : `T · ${it.text}`;
-      const node = el('div', { class: `m-item ${it.type}` + (it.id === this.sel ? ' sel' : ''), style: { left: start * this.pps + 'px', width: Math.max(4, d * this.pps) + 'px' }, title: `${name}\n${fmtTime(d, true)}` }, [
+      const node = el('div', { class: `m-item ${it.type}` + (it.id === this.sel ? ' sel' : ''), style: { left: start * this.pps + 'px', width: Math.max(4, d * this.pps) + 'px', ...(it.sep ? { background: it.accent, color: textOn(it.accent) } : {}) }, title: `${name}\n${fmtTime(d, true)}` }, [
         el('div', { class: 'nm', text: name }),
         el('div', { class: 'du', text: fmtTime(d, true) + (it.muted ? ' · 🔇' : '') }),
         el('div', { class: 'h l' }), el('div', { class: 'h r' }),

@@ -51,6 +51,31 @@ function el(tag, attrs = {}, children = []) {
   return e;
 }
 
+// Abreviatura de un botón (para reconocerlo sin depender del color): «Ataque posicional largo» → APL
+function catAbbr(c) {
+  if (!c) return '?';
+  if (c.abbr && String(c.abbr).trim()) return String(c.abbr).trim().toUpperCase().slice(0, 4);
+  const skip = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'en', 'y', 'a', 'al', 'con', 'por', 'tras']);
+  const words = String(c.name || '').split(/[\s\-–·.,/]+/).filter((w) => w && !skip.has(w.toLowerCase()));
+  let ab = words.map((w) => (/^\d/.test(w) ? w : w[0])).join('').toUpperCase();
+  if (ab.length < 2 && words[0]) ab = words[0].slice(0, 3).toUpperCase();
+  return ab.slice(0, 4);
+}
+// Color de texto legible sobre un fondo dado
+function textOn(hex) {
+  const h = String(hex || '#000').replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((x) => x + x).join('') : h, 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#111111' : '#ffffff';
+}
+// Versión oscurecida de un color en hexadecimal (para fondos de titulares)
+function darkHex(hex, f = 0.55) {
+  const h = String(hex || '#2f8cff').replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((x) => x + x).join('') : h, 16);
+  const ch = (v) => Math.round(v * (1 - f)).toString(16).padStart(2, '0');
+  return '#' + ch((n >> 16) & 255) + ch((n >> 8) & 255) + ch(n & 255);
+}
+
 // ---------- Plantilla por defecto de fútbol sala ----------
 const DEFAULT_CATEGORIES = [
   { group: 'Ataque', name: 'Ataque posicional largo', color: '#1e88e5', key: '1', pre: 12, post: 10 },

@@ -11,7 +11,7 @@ class Timeline {
     this.viewStart = 0;
     this.scrollY = 0;
     this.data = { events: [], categories: [], annotations: [], teams: null, secondHalf: null, selectedId: null };
-    this.labelW = 150;
+    this.labelW = 170;
     this.axisH = 22;
     this.hits = [];
     this.dragging = false;
@@ -126,14 +126,21 @@ class Timeline {
       if (y + rh < this.axisH || y > H) return;
       ctx.fillStyle = i % 2 ? '#141922' : '#161b24';
       ctx.fillRect(0, y, W, rh);
+      // Cuadro de color con la abreviatura del botón (se distingue sin depender del color)
+      const ab = catAbbr(cat);
       ctx.fillStyle = cat.color;
-      ctx.fillRect(6, y + rh / 2 - 4, 8, 8);
+      ctx.fillRect(4, y + 2, 34, rh - 4);
+      ctx.fillStyle = textOn(cat.color);
+      ctx.font = 'bold 10px Segoe UI';
+      ctx.textAlign = 'center';
+      ctx.fillText(ab, 21, y + rh / 2);
+      ctx.textAlign = 'left';
       ctx.fillStyle = '#c9d0dc';
       ctx.font = '12px Segoe UI';
       ctx.textBaseline = 'middle';
       const list = byCat[cat.id] || [];
       const label = `${cat.name}`;
-      ctx.fillText(label.length > 17 ? label.slice(0, 16) + '…' : label, 20, y + rh / 2);
+      ctx.fillText(label.length > 14 ? label.slice(0, 13) + '…' : label, 44, y + rh / 2);
       ctx.fillStyle = '#6b7385';
       ctx.textAlign = 'right';
       ctx.fillText(String(list.length), this.labelW - 8, y + rh / 2);
@@ -152,6 +159,11 @@ class Timeline {
         ctx.globalAlpha = 1;
         ctx.fillStyle = e.team === 'away' ? awayC : homeC;
         ctx.fillRect(x1, by, 2, half);
+        if (w > 30 && half >= 8) { // abreviatura dentro de la barra
+          ctx.fillStyle = textOn(cat.color);
+          ctx.font = `bold ${Math.min(10, half - 1)}px Segoe UI`;
+          ctx.fillText(ab, x1 + 5, by + half / 2 + 0.5);
+        }
         if (e.id === this.data.selectedId) {
           ctx.strokeStyle = '#fff';
           ctx.lineWidth = 2;

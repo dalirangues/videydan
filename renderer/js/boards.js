@@ -11,7 +11,7 @@ const Boards = {
   defaultId() { try { return localStorage.getItem('vyd.defaultBoard'); } catch { return null; } },
   setDefault(id) { try { localStorage.setItem('vyd.defaultBoard', id); } catch { /* nada */ } },
 
-  clean(cats) { return cats.map(({ name, group, color, key, pre, post }) => ({ name, group, color, key, pre: Number(pre) || 0, post: Number(post) || 0 })); },
+  clean(cats) { return cats.map(({ name, abbr, group, color, key, pre, post }) => ({ name, ...(abbr ? { abbr } : {}), group, color, key, pre: Number(pre) || 0, post: Number(post) || 0 })); },
 
   init() {
     // Primera vez: crear la botonera de fútbol sala de serie
@@ -149,6 +149,19 @@ const Boards = {
     const dl = el('datalist', { id: 'grpList' }, groups.map((g) => el('option', { value: g })));
     const color = el('input', { type: 'color', value: c.color });
     const key = el('input', { type: 'text', value: c.key || '', maxlength: '1', class: 'key', style: { width: '50px', textAlign: 'center', textTransform: 'uppercase' } });
+    const abbr = el('input', { type: 'text', value: c.abbr || '', maxlength: '4', placeholder: catAbbr({ name: c.name || 'Nuevo' }), style: { width: '80px', textTransform: 'uppercase', fontWeight: '700' } });
+    const abbrPrev = el('span', { class: 'cat-badge sm' });
+    const abbrWarn = el('span', { class: 'small', style: { color: 'var(--warn)' } });
+    const updAbbr = () => {
+      const t = { name: name.value || 'Nuevo', abbr: abbr.value, color: color.value };
+      const a = catAbbr(t);
+      abbrPrev.textContent = a; abbrPrev.style.background = color.value; abbrPrev.style.color = textOn(color.value);
+      abbr.placeholder = catAbbr({ name: name.value || 'Nuevo' });
+      const same = App.p.categories.filter((x) => x.id !== c.id && catAbbr(x) === a);
+      abbrWarn.textContent = same.length ? `⚠ «${a}» ya la usa «${same.map((x) => x.name).join('», «')}»: escribe otra para distinguirlos` : '';
+    };
+    name.addEventListener('input', updAbbr); abbr.addEventListener('input', updAbbr); color.addEventListener('input', updAbbr);
+    setTimeout(updAbbr, 0);
     const pre = el('input', { type: 'number', min: '0', max: '120', step: '1', value: c.pre });
     const post = el('input', { type: 'number', min: '0', max: '300', step: '1', value: c.post });
     const preview = el('div', { class: 'muted small' });
@@ -195,6 +208,7 @@ const Boards = {
         el('div', { style: { display: 'flex', gap: '10px', alignItems: 'center' } }, [color, el('span', { class: 'muted small', text: 'Código' }), hex]),
         swatches, colorInfo,
       ]),
+      el('label', { text: 'Abreviatura' }), el('div', {}, [el('div', { class: 'inline' }, [abbr, abbrPrev, 'Letras que salen dentro del color (vacío = automática)']), abbrWarn]),
       el('label', { text: 'Tecla' }), el('div', { class: 'inline' }, [key, 'Letra o número para etiquetar sin ratón (opcional)']),
       el('label', { text: 'Segundos antes' }), pre,
       el('label', { text: 'Segundos después' }), post,
@@ -226,7 +240,7 @@ const Boards = {
       const clash = k && App.p.categories.find((x) => x.key === k && x.id !== c.id);
       if (clash) return toast(`La tecla ${k} ya la usa «${clash.name}»`);
       commit();
-      const data = { name: nm, group: group.value.trim() || 'Otras', color: color.value, key: k, pre: clamp(Number(pre.value) || 0, 0, 120), post: clamp(Number(post.value) || 0, 0, 300) };
+      const data = { name: nm, abbr: abbr.value.trim().toUpperCase().slice(0, 4), group: group.value.trim() || 'Otras', color: color.value, key: k, pre: clamp(Number(pre.value) || 0, 0, 120), post: clamp(Number(post.value) || 0, 0, 300) };
       this.lastGroup = data.group;
       if (isNew) App.p.categories.push({ id: c.id, ...data });
       else Object.assign(App.p.categories.find((x) => x.id === c.id), data);

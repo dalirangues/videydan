@@ -383,6 +383,7 @@ function renderTags() {
         onclick: () => (edit ? Boards.editButton(c.id) : tag(c.id)),
         oncontextmenu: (e) => { e.preventDefault(); Boards.editButton(c.id); },
       }, [
+        el('span', { class: 'abbr', style: { background: c.color, color: textOn(c.color) }, text: catAbbr(c) }),
         c.name,
         c.key ? el('span', { class: 'key', text: c.key }) : null,
         edit ? el('span', { class: 'hex', text: String(c.color).toUpperCase() }) : null,
@@ -480,7 +481,7 @@ function renderSeqs() {
       oncontextmenu: (ev) => { ev.preventDefault(); changeCategory(e.id); },
     }, [
       el('div', { class: 'num' }, [chk, `#${num.get(e.id)}`]),
-      el('div', { class: 'bar', style: { background: c.color } }),
+      el('div', { class: 'cat-badge', style: { background: c.color, color: textOn(c.color) }, text: catAbbr(c), title: `${c.name} · ${String(c.color).toUpperCase()}` }),
       el('div', { class: 'body' }, [
         inp,
         el('div', { class: 'meta' }, [
@@ -639,7 +640,7 @@ function renderEvents() {
     chk.checked = App.sel.has(e.id);
     const row = el('div', { class: 'row' + (e.id === App.selectedId ? ' sel' : ''), 'data-id': e.id, onclick: () => { selectEvent(e); playEvent(e); } }, [
       chk,
-      el('span', { class: 'dot', style: { background: c.color } }),
+      el('span', { class: 'cat-badge sm', style: { background: c.color, color: textOn(c.color) }, text: catAbbr(c), title: c.name }),
       el('div', { class: 'main' }, [
         el('div', { class: 'title' }, [labelOf(e) + ' ', e.rating > 0 ? el('span', { class: 'rate-pos', text: '✔' }) : e.rating < 0 ? el('span', { class: 'rate-neg', text: '✖' }) : null]),
         el('div', { class: 'sub', text: `${c.name} · ${fmtTime(e.start)} · ${Math.round(e.end - e.start)}s${e.players.length ? ' · ' + e.players.map(playerLabel).join(', ') : ''}${e.notes ? ' · ' + e.notes : ''}` }),
@@ -834,7 +835,7 @@ function renderPlaylists() {
     const c = catById(e.cat) || { name: '?', color: '#888' };
     const row = el('div', { class: 'row', draggable: 'true', 'data-id': e.id, 'data-i': i, onclick: () => playEvent(e) }, [
       el('span', { class: 'muted', text: String(i + 1).padStart(2, '0') }),
-      el('span', { class: 'dot', style: { background: c.color } }),
+      el('span', { class: 'cat-badge sm', style: { background: c.color, color: textOn(c.color) }, text: catAbbr(c), title: c.name }),
       el('div', { class: 'main' }, [
         el('div', { class: 'title', text: labelOf(e) }),
         el('div', { class: 'sub', text: `${c.name} · ${teamName(e.team)} · ${fmtTime(e.start)} · ${Math.round(e.end - e.start)}s` }),
