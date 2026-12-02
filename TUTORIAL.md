@@ -26,7 +26,7 @@
 - También puedes comprobarlo a mano: botón **?** → **⟳ Buscar actualizaciones**.
 - Tus análisis, botoneras y la sesión de Google se conservan.
 
-**Publicar una versión nueva (solo tú, en tu ordenador):** haz doble clic en `publicar-actualizacion.bat` y escribe en una frase qué ha cambiado. GitHub crea los instaladores de Windows y Mac en unos 15-20 minutos, y todos los Videydan instalados avisarán.
+**Publicar una versión nueva (solo tú, en tu ordenador):** haz doble clic en `Publicar nueva version de Videydan.bat` y escribe en una frase qué ha cambiado. GitHub crea los instaladores de Windows y Mac en unos 15-20 minutos, y todos los Videydan instalados avisarán.
 
 **Cómo abrirlo:** con el acceso directo **Videydan 1.0** del escritorio, o con doble clic en `Videydan.bat` (carpeta `C:\David\Videydan`).
 

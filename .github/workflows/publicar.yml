@@ -1,5 +1,5 @@
 # Crea los instaladores de Windows y Mac y los publica como versión nueva en GitHub.
-# Se lanza al subir una etiqueta de versión (v1.0.7, v1.1.0…) con «publicar-actualizacion.bat».
+# Se lanza al subir una etiqueta de versión (v1.0.7, v1.1.0…) con «Publicar nueva version de Videydan.bat».
 name: Publicar versión de Videydan
 
 on:
