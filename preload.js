@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  platform: process.platform,
+  openPrivacySettings: () => ipcRenderer.invoke('open-privacy-settings'),
   openVideos: () => ipcRenderer.invoke('open-videos'),
   chooseFolder: () => ipcRenderer.invoke('choose-folder'),
   defaultFolder: () => ipcRenderer.invoke('default-folder'),

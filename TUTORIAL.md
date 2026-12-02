@@ -12,7 +12,10 @@
 **Instalarlo en un Mac:**
 1. Abre el `.dmg` y arrastra **Videydan** a la carpeta **Aplicaciones**.
 2. La primera vez, haz **clic derecho sobre Videydan → Abrir → Abrir**. Esto pasa porque el programa no está firmado por Apple.
-3. Si dice que la app "está dañada", abre **Terminal** y ejecuta:
+3. Para descargar vídeos privados de YouTube en Mac:
+   - Lo mejor es tener **Chrome, Edge o Brave**: "Iniciar sesión con Google" abre ese navegador.
+   - Si solo usas **Safari**: inicia sesión en YouTube con Safari y elige "Otras formas de usar tu sesión" → **"Sesión abierta en Safari"**. La primera vez hay que dar a Videydan **Acceso total al disco** (Ajustes del Sistema → Privacidad y seguridad). El botón "Dar permiso…" te lleva allí.
+4. Si dice que la app "está dañada", abre **Terminal** y ejecuta:
    `xattr -cr /Applications/Videydan.app`
    Después ábrela otra vez.
 

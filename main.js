@@ -764,6 +764,11 @@ ipcMain.handle('yt-login', async () => {
   return (await ytAccount()) || { email: '', name: '' };
 });
 
+// Mac: abrir Ajustes del Sistema → Privacidad y seguridad → Acceso total al disco (necesario para leer la sesión de Safari)
+ipcMain.handle('open-privacy-settings', () => {
+  if (IS_MAC) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
+});
+
 ipcMain.handle('choose-cookies', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Archivo de cookies (cookies.txt)', properties: ['openFile'], filters: [{ name: 'Cookies', extensions: ['txt'] }] });
   return r.canceled ? null : r.filePaths[0];

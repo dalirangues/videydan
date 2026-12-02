@@ -15,6 +15,8 @@ const Tools = {
     $('#dlGo').onclick = () => this.download();
     $('#dlRecheck').onclick = () => this.checkYtdlp(true);
     $('#dlUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') this.download(); });
+    // Las opciones solo para Mac (Safari) se quitan en Windows
+    if (window.api.platform !== 'darwin') $$('#dlAuth option.mac-only').forEach((o) => o.remove());
     try {
       const saved = localStorage.getItem('vyd.dlAuth');
       $('#dlAuth').value = saved && [...$('#dlAuth').options].some((o) => o.value === saved) ? saved : 'auto';
@@ -152,10 +154,27 @@ const Tools = {
     } else if (v === 'file') {
       box.append(el('span', { text: this.cookieFile ? this.cookieFile.split(/[\\/]/).pop() : 'Ningún archivo elegido', title: this.cookieFile || '' }),
         el('button', { text: 'Elegir archivo…', onclick: async () => { await this.pickCookies(); this.renderAuth(); } }));
+    } else if (v === 'browser:safari') {
+      box.append(el('span', { text: 'Necesitas tener abierta tu cuenta de YouTube en Safari. La primera vez, da a Videydan «Acceso total al disco» (macOS protege los datos de Safari).' }),
+        el('button', { text: 'Dar permiso…', onclick: () => this.safariHelp() }));
     } else if (v.startsWith('browser:')) {
       const b = v.split(':')[1];
       box.append(el('span', { text: b === 'firefox' ? 'Debes tener abierta tu cuenta de YouTube en Firefox.' : `Cierra ${b === 'edge' ? 'Edge' : 'Chrome'} del todo antes de descargar. Si aun así falla, usa «Iniciar sesión con Google».` }));
     }
+  },
+
+  // Mac: cómo dar permiso para leer la sesión de Safari
+  safariHelp() {
+    const steps = el('ol', {}, [
+      el('li', { text: 'Pulsa «Abrir Ajustes»: se abre Privacidad y seguridad → Acceso total al disco.' }),
+      el('li', { text: 'Activa el interruptor de Videydan. Si no aparece, pulsa «+» y elige Videydan en la carpeta Aplicaciones.' }),
+      el('li', { text: 'Cierra Videydan del todo (Cmd+Q) y vuelve a abrirlo.' }),
+      el('li', { text: 'Asegúrate de tener iniciada tu cuenta de YouTube en Safari y vuelve a pulsar Descargar.' }),
+    ]);
+    openModal('Permiso para usar la sesión de Safari', el('div', {}, [el('p', { text: 'macOS protege los datos de Safari. Para que Videydan pueda usar tu sesión de YouTube:' }), steps]), [
+      { label: 'Cerrar', onClick: () => closeModal() },
+      { label: 'Abrir Ajustes', cls: 'accent', onClick: () => window.api.openPrivacySettings() },
+    ], { width: '560px' });
   },
 
   async login() {
@@ -163,7 +182,9 @@ const Tools = {
     const acc = await window.api.ytLogin();
     if (acc && acc.error) {
       openModal('No se pudo iniciar sesión', el('p', { text: acc.error === 'nobrowser'
-        ? 'Para iniciar sesión con Google, Videydan necesita Google Chrome o Microsoft Edge instalado en el ordenador. Instala uno de ellos y vuelve a probar, o usa «Otras formas de usar tu sesión» → «Archivo cookies.txt».'
+        ? (window.api.platform === 'darwin'
+          ? 'Para iniciar sesión con Google, Videydan necesita Google Chrome, Edge o Brave. Si solo usas Safari: abre «Otras formas de usar tu sesión» y elige «Sesión abierta en Safari» (inicia antes sesión en YouTube con Safari).'
+          : 'Para iniciar sesión con Google, Videydan necesita Google Chrome o Microsoft Edge instalado en el ordenador. Instala uno de ellos y vuelve a probar, o usa «Otras formas de usar tu sesión» → «Archivo cookies.txt».')
         : `No se pudo abrir ${acc.browser || 'el navegador'}. Ciérralo si está colgado y vuelve a probar.` }),
       [{ label: 'Entendido', cls: 'accent', onClick: () => closeModal() }], { width: '520px' });
       await this.renderAccount();
@@ -199,6 +220,7 @@ const Tools = {
       [/Sign in to confirm your age|age-restricted|inappropriate for some users/i, logged ? null : 'login', logged ? 'Este vídeo tiene restricción de edad y tu cuenta no puede verlo.' : 'Este vídeo tiene restricción de edad. Inicia sesión con una cuenta de Google de adulto.'],
       [/Sign in to confirm you.re not a bot|not a bot/i, logged ? null : 'login', logged ? 'YouTube sigue pidiendo comprobar que no eres un robot. Abre YouTube en tu navegador, ve un vídeo y vuelve a probar en un rato.' : 'YouTube pide comprobar que no eres un robot. Inicia sesión con Google y vuelve a probar.'],
       [/Join this channel|members-only|members only/i, logged ? null : 'login', 'Este vídeo es solo para miembros del canal. Necesitas una cuenta que sea miembro.'],
+      [/safari/i.test(m) && /Operation not permitted|Permission denied|could not find|cookies/i.test(m) ? /./ : /^$x/, 'safari', 'Videydan no tiene permiso para leer la sesión de Safari. Dale «Acceso total al disco» en los Ajustes del Mac (te explico cómo).'],
       [/Could not copy .*cookie database|cookie database|Failed to decrypt|DPAPI|could not find .* cookies/i, 'cookies', 'No se pudo leer la sesión del navegador (suele pasar con Chrome y Edge). Ciérralo del todo o, mejor, usa «Iniciar sesión con Google».'],
       [/Video unavailable|This video has been removed|not available in your country/i, null, 'El vídeo no está disponible: lo han borrado, es privado de otra cuenta o está bloqueado en tu país.'],
       [/Unsupported URL|is not a valid URL/i, null, 'Ese enlace no es de un vídeo que se pueda descargar. Copia el enlace directo del vídeo.'],
@@ -244,6 +266,7 @@ const Tools = {
         if (r === 'login') return useGoogle();
         return;
       }
+      if (f.kind === 'safari') return this.safariHelp();
       if (f.kind === 'cookies') {
         const r = await Boards.choice(f.text, [['login', 'Iniciar sesión con Google']], 'No se pudo leer la sesión');
         if (r === 'login') return useGoogle();
