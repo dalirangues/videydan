@@ -6,18 +6,34 @@ const Updates = {
 
   async init() {
     this.version = await window.api.appVersion();
+    const vb = $('#btnVersion');
+    vb.textContent = `v${this.version} ⟳`;
+    vb.title = `Versión instalada: ${this.version}. Pulsa para buscar actualizaciones.`;
+    vb.onclick = () => (this.info ? this.offer() : this.check());
     $('#btnUpdate').onclick = () => this.offer();
     window.api.onUpdate((d) => this.onStatus(d));
   },
 
   check() {
     this.manualCheck = true;
+    const vb = $('#btnVersion');
+    vb.classList.add('checking');
+    vb.textContent = 'Buscando…';
     toast('Buscando actualizaciones…', null, 2500);
     window.api.updateCheck();
+    clearTimeout(this.vbTimer);
+    this.vbTimer = setTimeout(() => this.resetVersionBtn(), 20000);
+  },
+
+  resetVersionBtn() {
+    const vb = $('#btnVersion');
+    vb.classList.remove('checking');
+    vb.textContent = `v${this.version} ⟳`;
   },
 
   onStatus(d) {
     const manual = this.manualCheck;
+    if (d.state !== 'downloading') this.resetVersionBtn();
     if (d.state === 'available') {
       this.info = d;
       const b = $('#btnUpdate');
@@ -26,7 +42,7 @@ const Updates = {
       if (manual) this.offer();
       else toast(`Hay una versión nueva de Videydan (${d.version})`, { label: 'Ver', fn: () => this.offer() }, 8000);
     } else if (d.state === 'none') {
-      if (manual) toast(`Ya tienes la última versión (${d.current})`);
+      if (manual) toast(`✔ Ya tienes la última versión (${d.current})`);
     } else if (d.state === 'dev') {
       if (manual) toast('Las actualizaciones solo funcionan en la versión instalada con el instalador.');
     } else if (d.state === 'downloading') {

@@ -385,6 +385,7 @@ function renderTags() {
       }, [
         c.name,
         c.key ? el('span', { class: 'key', text: c.key }) : null,
+        edit ? el('span', { class: 'hex', text: String(c.color).toUpperCase() }) : null,
         edit ? el('span', { class: 'durs', text: `⏪ ${c.pre}s · ${c.post}s ⏩` })
           : el('span', { class: 'cnt', text: `${n.filter((e) => e.team === 'home').length} · ${n.filter((e) => e.team === 'away').length}` }),
         edit ? el('span', { class: 'mv' }, [
@@ -473,12 +474,20 @@ function renderSeqs() {
       if (titleTaken(labelOf(e), e.id)) toast(`⚠ Ya hay otra secuencia llamada «${labelOf(e)}». Al exportar se pisarían: cámbiale el nombre.`, null, 6000);
       renderSeqs(); renderEvents(); renderPlaylists();
     });
-    const row = el('div', { class: 'seq' + (e.id === App.selectedId ? ' sel' : '') + (isDup ? ' dup' : ''), 'data-id': e.id, onclick: () => { selectEvent(e); playEvent(e); } }, [
+    const row = el('div', {
+      class: 'seq' + (e.id === App.selectedId ? ' sel' : '') + (isDup ? ' dup' : ''), 'data-id': e.id,
+      onclick: () => { selectEvent(e); playEvent(e); },
+      oncontextmenu: (ev) => { ev.preventDefault(); changeCategory(e.id); },
+    }, [
       el('div', { class: 'num' }, [chk, `#${num.get(e.id)}`]),
       el('div', { class: 'bar', style: { background: c.color } }),
       el('div', { class: 'body' }, [
         inp,
-        el('div', { class: 'meta', text: `${isDup ? '⚠ repetido · ' : ''}${c.name} · ${teamName(e.team)} · ${fmtTime(e.start)} · ${Math.round(e.end - e.start)}s${e.rating > 0 ? ' · ✔' : e.rating < 0 ? ' · ✖' : ''}` }),
+        el('div', { class: 'meta' }, [
+          isDup ? '⚠ repetido · ' : null,
+          el('span', { class: 'cat-chip', text: `⇄ ${c.name}`, title: 'Cambiar esta secuencia a otro botón', onclick: (ev) => { ev.stopPropagation(); changeCategory(e.id); } }),
+          ` · ${teamName(e.team)} · ${fmtTime(e.start)} · ${Math.round(e.end - e.start)}s${e.rating > 0 ? ' · ✔' : e.rating < 0 ? ' · ✖' : ''}`,
+        ]),
       ]),
       el('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } }, [
         el('button', { class: 'go', text: '▶', title: 'Ver', onclick: (ev) => { ev.stopPropagation(); selectEvent(e); playEvent(e); } }),
@@ -585,6 +594,7 @@ function renderQuickBar() {
   });
   bar.append(rate(1, 'pos', '✔', 'Acción positiva'), rate(-1, 'neg', '✖', 'Acción negativa'));
   bar.append(el('span', { class: 'grow' }));
+  bar.append(el('button', { text: '⇄ Botón', title: 'Me he equivocado de botón: cambiarla a otro', onclick: () => changeCategory(e.id) }));
   bar.append(el('button', { text: '✎ Editar', onclick: () => editEvent(e.id) }));
   bar.append(el('button', { text: '🗑', title: 'Eliminar', onclick: () => deleteEvent(e.id) }));
   bar.append(el('button', { text: '✕', title: 'Cerrar', onclick: () => { App.lastEventId = null; renderQuickBar(); } }));
@@ -636,6 +646,7 @@ function renderEvents() {
       ]),
       el('span', { class: 'badge', style: { background: tcol }, text: e.team === 'home' ? 'NOS' : 'RIV' }),
       el('div', { class: 'acts' }, [
+        el('button', { text: '⇄', title: 'Cambiar a otro botón', onclick: (ev) => { ev.stopPropagation(); changeCategory(e.id); } }),
         el('button', { text: '＋', title: 'Añadir a la playlist', onclick: (ev) => { ev.stopPropagation(); addToPlaylist([e.id]); } }),
         el('button', { text: '✎', title: 'Editar', onclick: (ev) => { ev.stopPropagation(); editEvent(e.id); } }),
         el('button', { text: '🗑', title: 'Eliminar', onclick: (ev) => { ev.stopPropagation(); deleteEvent(e.id); } }),
@@ -644,6 +655,52 @@ function renderEvents() {
     frag.append(row);
   }
   list.append(frag);
+}
+
+// Pasar una secuencia a otro botón (cuando uno se ha equivocado al etiquetar)
+function changeCategory(id) {
+  const e = App.p.events.find((x) => x.id === id);
+  if (!e) return;
+  const old = catById(e.cat) || { name: '', pre: 0, post: 0 };
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const autoTitle = !e.title || new RegExp(`^${escRe(old.name)} \\d+$`).test(e.title.trim());
+  const adjust = el('input', { type: 'checkbox' });
+  adjust.checked = true;
+  const grid = el('div');
+  const groups = [];
+  for (const c of App.p.categories) {
+    let g = groups.find((x) => x.name === (c.group || 'Otras'));
+    if (!g) groups.push((g = { name: c.group || 'Otras', cats: [] }));
+    g.cats.push(c);
+  }
+  for (const g of groups) {
+    grid.append(el('div', { class: 'tag-group-title', text: g.name }));
+    grid.append(el('div', { class: 'tag-group', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' } }, g.cats.map((c) => el('button', {
+      class: 'tag-btn' + (c.id === e.cat ? ' current' : ''), style: { '--c': c.color }, disabled: c.id === e.cat ? 'disabled' : false,
+      title: `${c.pre}s antes / ${c.post}s después`,
+      onclick: () => {
+        commit();
+        if (autoTitle) e.title = defaultTitle(c.id);
+        e.cat = c.id;
+        if (adjust.checked && isFinite(e.t)) {
+          const dur = App.video && isFinite(App.video.duration) ? App.video.duration : Infinity;
+          e.start = Math.max(0, e.t - (Number(c.pre) || 0));
+          e.end = Math.min(dur, e.t + (Number(c.post) || 0));
+          if (e.end <= e.start) e.end = e.start + 1;
+        }
+        closeModal();
+        renderAll();
+        toast(`Secuencia pasada a «${c.name}»${autoTitle ? ` · ahora se llama «${e.title}»` : ''}`, { label: 'Deshacer', fn: undo });
+      },
+    }, [c.name, el('span', { class: 'cnt', text: c.id === e.cat ? 'botón actual' : `${c.pre}s · ${c.post}s` })]))));
+  }
+  const body = el('div', {}, [
+    el('p', { html: `«<b>${esc(labelOf(e))}</b>» está ahora en <b>${esc(old.name)}</b>. Elige el botón correcto:` }),
+    grid,
+    el('label', { class: 'inline', style: { marginTop: '14px' } }, [adjust, 'Ajustar el corte a los segundos antes/después del nuevo botón']),
+    el('p', { class: 'hint', text: autoTitle ? 'Como su nombre es el automático, se renombrará con el nuevo botón.' : 'Su titular se mantiene (lo has escrito tú).' }),
+  ]);
+  openModal('Cambiar de botón', body, [{ label: 'Cancelar', onClick: () => closeModal() }], { width: '760px' });
 }
 
 function selectEvent(e) {

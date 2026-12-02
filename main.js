@@ -85,7 +85,7 @@ async function checkUpdates(manual) {
   if (!autoUpdater || !app.isPackaged) { if (manual) sendUpdate({ state: 'dev', current: app.getVersion() }); return; }
   try { await autoUpdater.checkForUpdates(); } catch (e) { if (manual) sendUpdate({ state: 'error', message: String(e.message || e).split('\n')[0] }); }
 }
-ipcMain.handle('app-version', () => app.getVersion());
+ipcMain.handle('app-version', () => { try { return require('./package.json').version; } catch { return app.getVersion(); } });
 ipcMain.handle('update-check', () => checkUpdates(true));
 ipcMain.handle('update-download', async () => {
   if (UPDATE_MANUAL) { const u = releasesPage(); if (u) shell.openExternal(u); return 'manual'; }

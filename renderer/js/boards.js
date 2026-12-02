@@ -155,12 +155,46 @@ const Boards = {
     const upd = () => { preview.textContent = `Al pulsar el botón se guardará un corte de ${(Number(pre.value) || 0) + (Number(post.value) || 0)} s: ${Number(pre.value) || 0} s antes y ${Number(post.value) || 0} s después del momento en que lo pulses.`; };
     pre.oninput = upd; post.oninput = upd; upd();
     const presets = el('div', { class: 'chips' }, [[3, 3], [5, 5], [8, 8], [12, 10], [15, 15]].map(([a, d]) => el('button', { text: `${a}/${d}`, title: `${a} s antes / ${d} s después`, onclick: () => { pre.value = a; post.value = d; upd(); } })));
-    const swatches = el('div', { class: 'chips' }, ['#1e88e5', '#64b5f6', '#00acc1', '#3949ab', '#8e24aa', '#e53935', '#f4511e', '#fb8c00', '#43a047', '#7cb342', '#fdd835', '#ffb300', '#26a69a', '#ec407a', '#8d6e63', '#90a4ae']
-      .map((col) => el('button', { style: { background: col, width: '22px', height: '22px', padding: '0', borderRadius: '50%' }, onclick: () => { color.value = col; } })));
+    // Color: muestra grande, código (#RRGGBB) editable y aviso si otro botón ya lo usa
+    color.className = 'color-big';
+    const hex = el('input', { type: 'text', class: 'hex-input', value: String(c.color).toUpperCase(), maxlength: '7', title: 'Código del color' });
+    const colorInfo = el('div', { class: 'color-info' });
+    const usedBy = (col) => App.p.categories.filter((x) => x.id !== c.id && String(x.color).toLowerCase() === String(col).toLowerCase());
+    const PALETTE = ['#1e88e5', '#64b5f6', '#00acc1', '#3949ab', '#8e24aa', '#e53935', '#f4511e', '#fb8c00', '#43a047', '#7cb342', '#fdd835', '#ffb300', '#26a69a', '#ec407a', '#8d6e63', '#90a4ae', '#ffffff', '#000000'];
+    const swatches = el('div', { class: 'swatches' });
+    const setColor = (col, fromHex) => {
+      color.value = col;
+      if (!fromHex) hex.value = col.toUpperCase();
+      const u = usedBy(col);
+      colorInfo.innerHTML = '';
+      colorInfo.append(u.length
+        ? el('span', { class: 'warn', text: `⚠ Este color ya lo usa: ${u.map((x) => '«' + x.name + '»').join(', ')}. Elige otro para no confundirlos.` })
+        : el('span', { class: 'ok', text: '✔ Ningún otro botón usa este color.' }));
+      $$('button', swatches).forEach((b) => b.classList.toggle('on', b.dataset.col === col.toLowerCase()));
+    };
+    for (const col of PALETTE) {
+      const u = usedBy(col);
+      swatches.append(el('button', {
+        'data-col': col, class: u.length ? 'used' : '', style: { background: col },
+        title: `${col.toUpperCase()}${u.length ? ' · ya lo usa «' + u.map((x) => x.name).join('», «') + '»' : ' · libre'}`,
+        onclick: () => setColor(col),
+      }));
+    }
+    color.addEventListener('input', () => setColor(color.value));
+    hex.addEventListener('input', () => {
+      let v = hex.value.trim();
+      if (!v.startsWith('#')) v = '#' + v;
+      if (/^#[0-9a-f]{6}$/i.test(v)) setColor(v.toLowerCase(), true);
+    });
+    hex.addEventListener('blur', () => { hex.value = color.value.toUpperCase(); });
+    setTimeout(() => setColor(color.value), 0);
     const form = el('div', { class: 'form' }, [
       el('label', { text: 'Nombre' }), name,
       el('label', { text: 'Grupo' }), el('div', {}, [group, dl]),
-      el('label', { text: 'Color' }), el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, [color, swatches]),
+      el('label', { text: 'Color' }), el('div', {}, [
+        el('div', { style: { display: 'flex', gap: '10px', alignItems: 'center' } }, [color, el('span', { class: 'muted small', text: 'Código' }), hex]),
+        swatches, colorInfo,
+      ]),
       el('label', { text: 'Tecla' }), el('div', { class: 'inline' }, [key, 'Letra o número para etiquetar sin ratón (opcional)']),
       el('label', { text: 'Segundos antes' }), pre,
       el('label', { text: 'Segundos después' }), post,
