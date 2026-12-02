@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('api', {
   updateInstall: () => ipcRenderer.invoke('update-install'),
   onUpdate: (cb) => ipcRenderer.on('update-status', (_e, d) => cb(d)),
   ytLogin: () => ipcRenderer.invoke('yt-login'),
+  onLoginStatus: (cb) => ipcRenderer.on('yt-login-status', (_e, d) => cb(d)),
   ytLogout: () => ipcRenderer.invoke('yt-logout'),
   ytStatus: () => ipcRenderer.invoke('yt-status'),
   chooseCookies: () => ipcRenderer.invoke('choose-cookies'),

@@ -27,6 +27,12 @@ const Tools = {
     };
     this.renderAuth();
     this.renderAccount();
+    window.api.onLoginStatus((d) => {
+      if (d.step === 'manual') {
+        openModal('Inicia sesión en el navegador', el('p', { text: `Google ha pedido usar ${d.browser} de forma normal. Se ha abierto de nuevo: inicia sesión allí y, cuando veas YouTube con tu cuenta, CIERRA esa ventana del navegador. Videydan copiará la sesión automáticamente.` }),
+          [{ label: 'Entendido', cls: 'accent', onClick: () => closeModal() }], { width: '540px' });
+      }
+    });
 
     const zone = $('#cvDrop');
     zone.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); zone.classList.add('drop'); } });
@@ -153,9 +159,17 @@ const Tools = {
   },
 
   async login() {
-    toast('Se abre la ventana de Google: escribe tu correo y tu contraseña. Se cerrará sola al terminar.', null, 6000);
+    toast('Se abre tu navegador (Chrome o Edge) con la página de Google. Inicia sesión allí: al terminar, la ventana se cierra sola y vuelves a Videydan.', null, 9000);
     const acc = await window.api.ytLogin();
-    toast(acc ? `✔ Sesión iniciada${acc.email ? ' · ' + acc.email : ''}` : 'No se ha iniciado sesión');
+    if (acc && acc.error) {
+      openModal('No se pudo iniciar sesión', el('p', { text: acc.error === 'nobrowser'
+        ? 'Para iniciar sesión con Google, Videydan necesita Google Chrome o Microsoft Edge instalado en el ordenador. Instala uno de ellos y vuelve a probar, o usa «Otras formas de usar tu sesión» → «Archivo cookies.txt».'
+        : `No se pudo abrir ${acc.browser || 'el navegador'}. Ciérralo si está colgado y vuelve a probar.` }),
+      [{ label: 'Entendido', cls: 'accent', onClick: () => closeModal() }], { width: '520px' });
+      await this.renderAccount();
+      return null;
+    }
+    toast(acc ? `✔ Sesión iniciada${acc.email ? ' · ' + acc.email : ''}` : 'No se ha iniciado sesión (se cerró la ventana del navegador antes de terminar)', null, 6000);
     await this.renderAccount();
     return acc;
   },

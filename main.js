@@ -574,7 +574,6 @@ ipcMain.handle('cancel-download', () => {
 
 // ---------- Sesión de YouTube dentro de Videydan (para vídeos privados) ----------
 const YT_PART = 'persist:youtube';
-const CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
 
 async function ytCookies() {
   const s = session.fromPartition(YT_PART);
@@ -614,21 +613,156 @@ ipcMain.handle('yt-logout', async () => {
   try { fs.unlinkSync(path.join(app.getPath('userData'), 'yt-cookies.txt')); } catch { /* nada */ }
   return false;
 });
-ipcMain.handle('yt-login', () => new Promise((resolve) => {
-  const w = new BrowserWindow({
-    width: 1000, height: 780, parent: win, modal: false, title: 'Iniciar sesión en YouTube · Videydan',
-    autoHideMenuBar: true, backgroundColor: '#ffffff',
-    webPreferences: { partition: YT_PART, contextIsolation: true, nodeIntegration: false },
+// Google no deja iniciar sesión dentro de ventanas integradas, así que se abre el Chrome/Edge
+// del usuario (con un perfil propio de Videydan). Al terminar se copia la sesión y se cierra.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LOGIN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=' + encodeURIComponent('https://www.youtube.com/');
+
+function findBrowsers() {
+  const list = [];
+  if (process.platform === 'win32') {
+    const bases = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean);
+    for (const b of bases) list.push(['Chrome', path.join(b, 'Google', 'Chrome', 'Application', 'chrome.exe')]);
+    for (const b of bases) list.push(['Edge', path.join(b, 'Microsoft', 'Edge', 'Application', 'msedge.exe')]);
+    for (const b of bases) list.push(['Brave', path.join(b, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')]);
+  } else if (IS_MAC) {
+    list.push(['Chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
+      ['Edge', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'],
+      ['Brave', '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser']);
+  } else list.push(['Chrome', '/usr/bin/google-chrome'], ['Chromium', '/usr/bin/chromium']);
+  return list.filter(([, p]) => fs.existsSync(p));
+}
+
+function cdpConnect(wsUrl) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl);
+    let id = 0;
+    let closed = false;
+    const pend = new Map();
+    ws.onmessage = (m) => {
+      const d = JSON.parse(m.data);
+      if (d.id && pend.has(d.id)) { const { res, rej } = pend.get(d.id); pend.delete(d.id); if (d.error) rej(new Error(d.error.message)); else res(d.result); }
+    };
+    // Si el navegador se cierra, no dejar peticiones esperando para siempre
+    ws.onclose = () => { closed = true; for (const { rej } of pend.values()) rej(new Error('Navegador cerrado')); pend.clear(); };
+    ws.onopen = () => resolve({
+      send: (method, params = {}) => new Promise((res, rej) => {
+        if (closed) return rej(new Error('Navegador cerrado'));
+        const i = ++id;
+        pend.set(i, { res, rej });
+        ws.send(JSON.stringify({ id: i, method, params }));
+        setTimeout(() => { if (pend.has(i)) { pend.delete(i); rej(new Error('Sin respuesta del navegador')); } }, 15000);
+      }),
+      close: () => { try { ws.close(); } catch { /* nada */ } },
+    });
+    ws.onerror = () => { if (!closed) reject(new Error('No se pudo conectar con el navegador')); };
   });
-  w.webContents.setUserAgent(CHROME_UA);
-  w.webContents.setWindowOpenHandler(({ url }) => { w.loadURL(url); return { action: 'deny' }; });
-  // Cuando ya se ve YouTube con la sesión iniciada, se cierra sola
-  const check = async () => { if (!w.isDestroyed() && /youtube\.com/.test(w.webContents.getURL()) && await ytLoggedIn()) setTimeout(() => { if (!w.isDestroyed()) w.close(); }, 1200); };
-  w.webContents.on('did-navigate', check);
-  w.webContents.on('did-finish-load', check);
-  w.on('closed', async () => resolve(await ytAccount()));
-  w.loadURL('https://accounts.google.com/ServiceLogin?service=youtube&continue=' + encodeURIComponent('https://www.youtube.com/'));
-}));
+}
+
+// Copia las cookies de Google/YouTube del navegador a la sesión interna de Videydan
+async function importCookies(list) {
+  const s = session.fromPartition(YT_PART);
+  await s.clearStorageData({ storages: ['cookies'] });
+  const now = Date.now() / 1000;
+  let n = 0;
+  for (const c of list) {
+    const host = String(c.domain || '').replace(/^\./, '');
+    if (!/(^|\.)(youtube\.com|google\.com)$/.test(host)) continue;
+    const d = {
+      url: `https://${host}${c.path || '/'}`, name: c.name, value: c.value, path: c.path || '/',
+      secure: !!c.secure, httpOnly: !!c.httpOnly, expirationDate: c.expires && c.expires > 0 ? c.expires : now + 30 * 86400,
+    };
+    if (String(c.domain).startsWith('.') && !c.name.startsWith('__Host-')) d.domain = c.domain;
+    const ss = { Strict: 'strict', Lax: 'lax', None: 'no_restriction' }[c.sameSite];
+    if (ss) d.sameSite = ss;
+    try { await s.cookies.set(d); n++; } catch { /* cookie no válida: se ignora */ }
+  }
+  return n;
+}
+
+const isLoggedIn = (cs) => cs.some((c) => /(^|\.)youtube\.com$/.test(String(c.domain).replace(/^\./, '')) && ['LOGIN_INFO', 'SAPISID', '__Secure-3PAPISID'].includes(c.name));
+const loginStatus = (d) => { if (win && !win.isDestroyed()) win.webContents.send('yt-login-status', d); };
+
+// Abre el navegador con el perfil de Videydan. Con control (debug) para detectar el inicio de sesión, o normal.
+async function openBrowser(br, prof, args) {
+  try { fs.unlinkSync(path.join(prof, 'DevToolsActivePort')); } catch { /* nada */ }
+  const proc = spawn(br[1], [`--user-data-dir=${prof}`, '--no-first-run', '--no-default-browser-check', ...args], { stdio: 'ignore' });
+  const st = { proc, exited: false };
+  proc.on('exit', () => { st.exited = true; });
+  proc.on('error', () => { st.exited = true; });
+  return st;
+}
+async function attachCdp(st, prof) {
+  for (let i = 0; i < 60 && !st.exited; i++) {
+    await sleep(500);
+    try {
+      const [p, w] = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split(/\r?\n/);
+      if (p && w) return await cdpConnect(`ws://127.0.0.1:${p.trim()}${w.trim()}`);
+    } catch { /* aún no */ }
+  }
+  return null;
+}
+const killLater = (st) => setTimeout(() => { try { if (!st.exited) st.proc.kill(); } catch { /* nada */ } }, 3000);
+
+ipcMain.handle('yt-login', async () => {
+  const br = findBrowsers()[0];
+  if (!br) return { error: 'nobrowser' };
+  const prof = path.join(app.getPath('userData'), 'google-login');
+  fs.mkdirSync(prof, { recursive: true });
+  let ok = false;
+  let rejected = false;
+
+  // 1) Navegador con control: detecta solo cuándo has iniciado sesión y se cierra
+  const st = await openBrowser(br, prof, ['--remote-debugging-port=0', '--new-window', LOGIN_URL]);
+  const cdp = await attachCdp(st, prof);
+  if (!cdp) { try { st.proc.kill(); } catch { /* nada */ } return { error: 'start', browser: br[0] }; }
+  const deadline = Date.now() + 15 * 60000;
+  while (!st.exited && Date.now() < deadline) {
+    await sleep(1500);
+    let r;
+    try { r = await cdp.send('Storage.getCookies'); } catch { break; }
+    if (isLoggedIn(r.cookies || [])) {
+      await sleep(2000); // dejar que YouTube termine de guardar la sesión
+      try { r = await cdp.send('Storage.getCookies'); } catch { /* usar las anteriores */ }
+      ok = (await importCookies(r.cookies || [])) > 0;
+      break;
+    }
+    // ¿Google ha rechazado este navegador?
+    try {
+      const t = await cdp.send('Target.getTargets');
+      if ((t.targetInfos || []).some((x) => x.type === 'page' && /signin\/rejected|\/rejected\?/.test(x.url))) { rejected = true; break; }
+    } catch { /* nada */ }
+  }
+  try { await cdp.send('Browser.close'); } catch { /* ya cerrado */ }
+  cdp.close();
+  killLater(st);
+
+  // 2) Plan B: navegador normal; cuando lo cierres, se lee la sesión sin mostrar nada
+  if (rejected) {
+    await sleep(1500);
+    loginStatus({ step: 'manual', browser: br[0] });
+    const st2 = await openBrowser(br, prof, ['--new-window', LOGIN_URL]);
+    const until = Date.now() + 20 * 60000;
+    while (!st2.exited && Date.now() < until) await sleep(1000);
+    killLater(st2);
+    await sleep(1500);
+    const st3 = await openBrowser(br, prof, ['--headless=new', '--remote-debugging-port=0', 'about:blank']);
+    const cdp3 = await attachCdp(st3, prof);
+    if (cdp3) {
+      try {
+        const r = await cdp3.send('Storage.getCookies');
+        if (isLoggedIn(r.cookies || [])) ok = (await importCookies(r.cookies || [])) > 0;
+      } catch { /* nada */ }
+      try { await cdp3.send('Browser.close'); } catch { /* nada */ }
+      cdp3.close();
+    }
+    killLater(st3);
+  }
+
+  if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+  if (!ok) return null;
+  return (await ytAccount()) || { email: '', name: '' };
+});
 
 ipcMain.handle('choose-cookies', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Archivo de cookies (cookies.txt)', properties: ['openFile'], filters: [{ name: 'Cookies', extensions: ['txt'] }] });
