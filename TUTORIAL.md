@@ -5,6 +5,26 @@
 2. Al abrirlo, Windows puede mostrar "Windows protegió su PC", porque el programa no está firmado. Hay que pulsar **Más información → Ejecutar de todas formas**.
 3. Siguiente, Siguiente, Instalar. Se crea el acceso directo **Videydan 1.0** en el escritorio. ffmpeg y el descargador ya van incluidos.
 
+**Descargar siempre la última versión:** https://github.com/dalirangues/videydan/releases/latest
+- Windows: `Videydan-Setup-x.y.z.exe`.
+- Mac (Intel o chip Apple): `Videydan-x.y.z-mac.dmg`.
+
+**Instalarlo en un Mac:**
+1. Abre el `.dmg` y arrastra **Videydan** a la carpeta **Aplicaciones**.
+2. La primera vez, haz **clic derecho sobre Videydan → Abrir → Abrir**. Esto pasa porque el programa no está firmado por Apple.
+3. Si dice que la app "está dañada", abre **Terminal** y ejecuta:
+   `xattr -cr /Applications/Videydan.app`
+   Después ábrela otra vez.
+
+**Actualizaciones:**
+- Al abrirse, Videydan comprueba si hay una versión nueva. Si la hay, aparece el botón **⬆ Actualizar** arriba a la derecha.
+- En Windows: **Descargar e instalar → Reiniciar ahora**, y listo.
+- En Mac: se abre la página de descarga, bajas el `.dmg` nuevo y sustituyes la app.
+- También puedes comprobarlo a mano: botón **?** → **⟳ Buscar actualizaciones**.
+- Tus análisis, botoneras y la sesión de Google se conservan.
+
+**Publicar una versión nueva (solo tú, en tu ordenador):** haz doble clic en `publicar-actualizacion.bat` y escribe en una frase qué ha cambiado. GitHub crea los instaladores de Windows y Mac en unos 15-20 minutos, y todos los Videydan instalados avisarán.
+
 **Cómo abrirlo:** con el acceso directo **Videydan 1.0** del escritorio, o con doble clic en `Videydan.bat` (carpeta `C:\David\Videydan`).
 
 Arriba a la derecha están las 4 pestañas: **Análisis · Estadísticas · Montaje · Convertir y descargar**.
