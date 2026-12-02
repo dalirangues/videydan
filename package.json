@@ -1,7 +1,7 @@
 {
   "name": "videydan",
   "productName": "Videydan",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Videydan 1.0: análisis de vídeo de fútbol sala, montaje, conversión y descarga.",
   "main": "main.js",
   "scripts": {
