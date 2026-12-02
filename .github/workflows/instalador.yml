@@ -1,4 +1,5 @@
-# Pasos comunes para crear y subir un instalador (lo usan publicar.yml y reintentar-mac.yml)
+# Pasos comunes para crear un instalador y subirlo a la versión de GitHub
+# (lo usan publicar.yml y reintentar-mac.yml)
 name: Crear instalador
 
 on:
@@ -27,7 +28,21 @@ jobs:
         run: npm ci
       - name: Descargar ffmpeg y yt-dlp
         run: node scripts/prepare-bin.js ${{ inputs.bin }}
-      - name: Crear y publicar el instalador
-        run: ${{ inputs.build }}
+      # 1) Solo crear el instalador (sin subir nada: así no compiten Windows y Mac por crear la versión)
+      - name: Crear el instalador
+        run: ${{ inputs.build }} --publish never
+      # 2) Subirlo a la versión ya creada (si alguien la creó a la vez, no pasa nada)
+      - name: Subir el instalador a la versión
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.ref }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Videydan ${TAG#v}" --notes "Videydan ${TAG#v}" || true
+          shopt -s nullglob
+          files=(dist/*.exe dist/*.dmg dist/*.zip dist/*.blockmap dist/latest*.yml)
+          keep=()
+          for f in "${files[@]}"; do case "$f" in *__uninstaller*) ;; *) keep+=("$f");; esac; done
+          echo "Subiendo: ${keep[*]}"
+          gh release upload "$TAG" "${keep[@]}" --repo "$GITHUB_REPOSITORY" --clobber

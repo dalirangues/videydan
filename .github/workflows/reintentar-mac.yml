@@ -24,7 +24,7 @@ jobs:
     with:
       os: macos-latest
       bin: mac
-      build: npx electron-builder --mac dmg zip --universal --publish always
+      build: npx electron-builder --mac dmg zip --universal
       ref: ${{ needs.datos.outputs.version }}
 
   mac-respaldo:
@@ -34,5 +34,5 @@ jobs:
     with:
       os: macos-15-intel
       bin: mac
-      build: npx electron-builder --mac dmg zip --universal --publish always
+      build: npx electron-builder --mac dmg zip --universal
       ref: ${{ needs.datos.outputs.version }}

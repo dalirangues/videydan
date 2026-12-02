@@ -30,7 +30,7 @@ jobs:
     with:
       os: windows-latest
       bin: win
-      build: npx electron-builder --win nsis --publish always
+      build: npx electron-builder --win nsis
       ref: ${{ github.ref_name }}
 
   # 2b) Mac (chip Apple). A veces GitHub no tiene Macs libres y lo cancela…
@@ -40,7 +40,7 @@ jobs:
     with:
       os: macos-latest
       bin: mac
-      build: npx electron-builder --mac dmg zip --universal --publish always
+      build: npx electron-builder --mac dmg zip --universal
       ref: ${{ github.ref_name }}
 
   # 2c) …y entonces se intenta en un Mac Intel (el instalador sirve para los dos tipos de Mac)
@@ -51,5 +51,5 @@ jobs:
     with:
       os: macos-15-intel
       bin: mac
-      build: npx electron-builder --mac dmg zip --universal --publish always
+      build: npx electron-builder --mac dmg zip --universal
       ref: ${{ github.ref_name }}
