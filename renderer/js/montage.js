@@ -33,6 +33,21 @@ const Montage = {
   findSel() {
     return this.m.track.find((x) => x.id === this.sel) || this.m.texts.find((x) => x.id === this.sel) || null;
   },
+  // Rótulos pegados a un clip: su inicio = inicio del clip + desfase (se mueven con el clip)
+  clipStart(id) { const r = this.starts().find((x) => x.it.id === id); return r ? r.start : null; },
+  tStart(o) {
+    if (o.clip) { const s = this.clipStart(o.clip); if (s != null) return s + (o.offset || 0); }
+    return o.start || 0;
+  },
+  setTStart(o, t) {
+    t = Math.max(0, t);
+    if (o.clip) { const s = this.clipStart(o.clip); if (s != null) { o.offset = t - s; return; } }
+    o.start = t;
+  },
+  // Estilo por defecto de los rótulos nuevos (se puede cambiar con «Aplicar a todos»)
+  textStyle() {
+    return { pos: 'bottom-left', bg: '#0f2747', accent: '#2f8cff', fg: '#ffffff', style: 'banda', size: 1, ...(this.m.textStyle || {}) };
+  },
   outSize() {
     const first = this.m.track.find((x) => x.type === 'clip');
     const b = first && this.binItem(first.src);
@@ -53,6 +68,7 @@ const Montage = {
     $('#mExport').onclick = () => this.export();
     $('#mAddTitle').onclick = () => this.addTitle();
     $('#mAddText').onclick = () => this.addText();
+    $('#mAuto').onclick = () => this.autoCompile();
     $('#mSplit').onclick = () => this.split();
     $('#mDup').onclick = () => this.duplicate();
     $('#mDel').onclick = () => this.remove();
@@ -153,30 +169,117 @@ const Montage = {
     return added;
   },
 
-  // Lleva secuencias del análisis al montaje (recortes del vídeo del partido, sin exportar antes)
-  async addSequences(evs, mode) {
+  // Lleva secuencias del análisis al montaje (recortes del vídeo del partido, sin exportar antes).
+  // opts: { order: 'time'|'cat', rotulo: 'cat-title'|'title'|'cat'|'none', groupTitles, cover, replace, rotDur }
+  // (compatibilidad: mode 'none' | 'text' | 'title' como antes)
+  async addSequences(evs, opts) {
+    if (typeof opts === 'string') opts = { order: 'keep', rotulo: opts === 'text' ? 'title' : 'none', perTitle: opts === 'title' };
+    const o = { order: 'time', rotulo: 'cat-title', groupTitles: false, cover: false, replace: false, rotDur: 4, ...opts };
     const vpath = App.p.video;
     let b = this.m.bin.find((x) => x.path === vpath);
+    commit();
     if (!b) {
       const v = App.video;
       b = { id: uid(), path: vpath, name: vpath.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), duration: v.duration || 0, w: v.videoWidth, h: v.videoHeight };
       if (!b.duration) { const info = await this.metaFromVideo(vpath); if (info) Object.assign(b, { duration: info.duration, w: info.width, h: info.height }); }
-      commit();
       this.m.bin.push(b);
-    } else commit();
-    let t = this.total();
-    for (const e of evs) {
-      const title = labelOf(e);
-      if (mode === 'title') {
-        this.m.track.push({ id: uid(), type: 'title', text: title, sub: `${teamName(e.team)} · ${fmtTime(e.t)}`, dur: 2.5, bg: '#0f2747', fg: '#ffffff', accent: '#2f8cff', align: 'center', fadeIn: true, fadeOut: false });
-        t += 2.5;
-      }
-      const clip = { id: uid(), type: 'clip', src: b.id, name: title, in: Math.max(0, e.start), out: Math.min(b.duration || e.end, e.end), fadeIn: false, fadeOut: false, muted: false };
-      this.m.track.push(clip);
-      if (mode === 'text') this.m.texts.push({ id: uid(), type: 'text', text: title, sub: '', start: t, dur: Math.min(4, this.dur(clip)), pos: 'bottom-left', bg: '#0f2747', accent: '#2f8cff', fg: '#ffffff' });
-      t += this.dur(clip);
     }
-    toast(`${evs.length} secuencia(s) añadidas al montaje`);
+    if (o.replace) { this.m.track = []; this.m.texts = []; this.sel = null; this.t = 0; }
+    // Orden de las secuencias
+    let list = [...evs];
+    const catIdx = (e) => App.p.categories.findIndex((c) => c.id === e.cat);
+    if (o.order === 'time') list.sort((a, c) => a.start - c.start);
+    if (o.order === 'cat') list.sort((a, c) => catIdx(a) - catIdx(c) || a.start - c.start);
+    const st = this.textStyle();
+    const card = (text, sub, accent) => ({ id: uid(), type: 'title', text, sub, dur: 3, bg: st.bg || '#0f2747', fg: '#ffffff', accent: accent || '#2f8cff', align: 'center', fadeIn: true, fadeOut: true });
+    if (o.cover) {
+      const H = App.p.teams.home.name, A = App.p.meta.rival || App.p.teams.away.name;
+      this.m.track.push(card(`${H} vs ${A}`, [App.p.meta.competicion, App.p.meta.fecha].filter(Boolean).join(' · '), App.p.teams.home.color));
+    }
+    let lastCat = null;
+    for (const e of list) {
+      const c = catById(e.cat) || { name: '', color: '#2f8cff' };
+      const title = labelOf(e);
+      if (o.order === 'cat' && o.groupTitles && e.cat !== lastCat) {
+        const n = list.filter((x) => x.cat === e.cat).length;
+        this.m.track.push(card(c.name, `${n} secuencia${n > 1 ? 's' : ''}`, c.color));
+      }
+      lastCat = e.cat;
+      if (o.perTitle) this.m.track.push({ ...card(title, `${teamName(e.team)} · ${fmtTime(e.t)}`, c.color), dur: 2.5, fadeOut: false });
+      const clip = { id: uid(), type: 'clip', src: b.id, name: title, cat: e.cat, eventId: e.id, in: Math.max(0, e.start), out: Math.min(b.duration || e.end, e.end), fadeIn: false, fadeOut: false, muted: false };
+      this.m.track.push(clip);
+      if (o.rotulo !== 'none') {
+        const isAuto = new RegExp(`^${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\d+$`).test(title);
+        let text = title, sub = '';
+        if (o.rotulo === 'cat-title') { text = c.name; sub = isAuto ? '' : title; }
+        if (o.rotulo === 'cat') text = c.name;
+        // Pegado a su clip: si se mueve el vídeo, el rótulo va con él
+        this.m.texts.push({ id: uid(), type: 'text', text, sub, clip: clip.id, offset: 0, dur: Math.min(o.rotDur, this.dur(clip)), ...st, accent: c.color });
+      }
+    }
+    this.render();
+    this.seek(0);
+    toast(`${list.length} secuencia(s) en el montaje. Arrastra para reordenar; los rótulos van pegados a su vídeo.`, null, 6000);
+  },
+
+  // Ventana de compilación automática (todas / marcadas / una playlist, orden, rótulos y titulares)
+  autoCompile() {
+    if (!App.p.video) return toast('Primero carga el vídeo del partido en Análisis y marca algunas secuencias');
+    if (!App.p.events.length) return toast('Todavía no hay secuencias: márcalas con la botonera en Análisis');
+    const marked = App.p.events.filter((e) => App.sel.has(e.id));
+    const src = el('select', {}, [
+      el('option', { value: 'all', text: `Todas las secuencias (${App.p.events.length})` }),
+      marked.length ? el('option', { value: 'marked', text: `Solo las marcadas (${marked.length})` }) : null,
+      ...App.p.playlists.filter((p) => p.items.length).map((p) => el('option', { value: 'pl:' + p.id, text: `Playlist «${p.name}» (${p.items.length})` })),
+    ]);
+    if (marked.length) src.value = 'marked';
+    const order = el('select', {}, [el('option', { value: 'time', text: 'Por minuto del partido' }), el('option', { value: 'cat', text: 'Agrupadas por botón (orden de la botonera)' })]);
+    const rot = el('select', {}, [
+      el('option', { value: 'cat-title', text: 'Nombre del botón + tu titular debajo' }),
+      el('option', { value: 'title', text: 'Solo tu titular' }),
+      el('option', { value: 'cat', text: 'Solo el nombre del botón' }),
+      el('option', { value: 'none', text: 'Sin rótulos' }),
+    ]);
+    const rotDur = el('input', { type: 'number', min: '1', max: '30', step: '0.5', value: '4' });
+    const groupTitles = el('input', { type: 'checkbox' });
+    groupTitles.checked = true;
+    const cover = el('input', { type: 'checkbox' });
+    cover.checked = true;
+    const mode = el('select', {}, [el('option', { value: 'replace', text: 'Sustituir el montaje actual' }), el('option', { value: 'append', text: 'Añadir al final del montaje actual' })]);
+    if (!this.m.track.length) mode.value = 'replace';
+    const gtRow = el('label', { class: 'inline' }, [groupTitles, 'Pantalla de titular al empezar cada botón']);
+    const syncGt = () => { gtRow.style.opacity = order.value === 'cat' ? '1' : '.4'; groupTitles.disabled = order.value !== 'cat'; };
+    order.onchange = syncGt; syncGt();
+    const form = el('div', { class: 'form' }, [
+      el('label', { text: 'Secuencias' }), src,
+      el('label', { text: 'Orden' }), order,
+      el('label', { text: 'Titulares' }), el('div', {}, [el('label', { class: 'inline' }, [cover, 'Portada al principio (partido, competición y fecha)']), el('br'), gtRow]),
+      el('label', { text: 'Rótulos' }), rot,
+      el('label', { text: 'Duración rótulo (s)' }), rotDur,
+      el('label', { text: 'Montaje actual' }), mode,
+    ]);
+    const body = el('div', {}, [
+      el('p', { class: 'muted small', text: 'Monta una compilación estándar con tus secuencias. Cada rótulo lleva el color de su botón y va pegado a su vídeo. Después puedes arrastrar, recortar o borrar lo que quieras.' }),
+      form,
+    ]);
+    openModal('⚡ Compilación automática', body, [
+      { label: 'Cancelar', onClick: () => closeModal() },
+      { label: '⚡ Crear compilación', cls: 'accent', onClick: async () => {
+        let evs = App.p.events;
+        if (src.value === 'marked') evs = marked;
+        if (src.value.startsWith('pl:')) {
+          const pl = App.p.playlists.find((p) => p.id === src.value.slice(3));
+          evs = pl.items.map((it) => App.p.events.find((e) => e.id === it.eventId)).filter(Boolean);
+        }
+        closeModal();
+        setView('montage');
+        await this.addSequences(evs, {
+          order: src.value.startsWith('pl:') && order.value === 'time' ? 'keep' : order.value,
+          rotulo: rot.value, rotDur: clamp(Number(rotDur.value) || 4, 1, 30),
+          groupTitles: groupTitles.checked && order.value === 'cat', cover: cover.checked, replace: mode.value === 'replace',
+        });
+      } },
+    ], { width: '640px' });
   },
 
   metaFromVideo(p) {
@@ -261,7 +364,10 @@ const Montage = {
 
   addText() {
     commit();
-    const o = { id: uid(), type: 'text', text: 'Rótulo', sub: '', start: this.t, dur: 4, pos: 'bottom-left', bg: '#0f2747', accent: '#2f8cff', fg: '#ffffff' };
+    const r = this.itemAt(this.t);
+    const o = { id: uid(), type: 'text', text: 'Rótulo', sub: '', start: this.t, dur: 4, ...this.textStyle() };
+    // Si el cabezal está sobre un clip, el rótulo se pega a ese clip
+    if (r && r.it.type === 'clip' && this.t >= r.start && this.t < r.start + this.dur(r.it)) { o.clip = r.it.id; o.offset = this.t - r.start; o.dur = Math.min(4, this.dur(r.it) - o.offset); }
     this.m.texts.push(o);
     this.sel = o.id;
     this.render();
@@ -279,6 +385,8 @@ const Montage = {
     if (a.type === 'clip') { a.out = a.in + off; b.in = a.out; } else { b.dur = a.dur - off; a.dur = off; }
     a.fadeOut = false; b.fadeIn = false;
     this.m.track.splice(this.m.track.indexOf(a) + 1, 0, b);
+    // Los rótulos que caen en la segunda parte pasan a ir pegados a ella
+    for (const o of this.m.texts) if (o.clip === a.id && (o.offset || 0) >= off) { o.clip = b.id; o.offset -= off; }
     this.sel = b.id;
     this.render();
   },
@@ -288,7 +396,7 @@ const Montage = {
     if (!s) return;
     commit();
     const c = { ...JSON.parse(JSON.stringify(s)), id: uid() };
-    if (s.type === 'text') { c.start = s.start + s.dur; this.m.texts.push(c); }
+    if (s.type === 'text') { if (c.clip) c.offset = (s.offset || 0) + s.dur; else c.start = (s.start || 0) + s.dur; this.m.texts.push(c); }
     else this.m.track.splice(this.m.track.indexOf(s) + 1, 0, c);
     this.sel = c.id;
     this.render();
@@ -299,7 +407,7 @@ const Montage = {
     if (!s) return;
     commit();
     if (s.type === 'text') this.m.texts = this.m.texts.filter((x) => x !== s);
-    else this.m.track = this.m.track.filter((x) => x !== s);
+    else { this.m.track = this.m.track.filter((x) => x !== s); this.m.texts = this.m.texts.filter((x) => x.clip !== s.id); }
     this.sel = null;
     this.render();
     this.seek(Math.min(this.t, this.total()));
@@ -355,10 +463,15 @@ const Montage = {
     const tt = $('#mTrackText');
     tt.innerHTML = '';
     for (const o of this.m.texts) {
-      const node = el('div', { class: 'm-item text' + (o.id === this.sel ? ' sel' : ''), style: { left: o.start * this.pps + 'px', width: Math.max(4, o.dur * this.pps) + 'px' }, title: o.text }, [
-        el('div', { class: 'nm', text: o.text }), el('div', { class: 'h l' }), el('div', { class: 'h r' }),
+      const node = el('div', {
+        class: 'm-item text' + (o.id === this.sel ? ' sel' : '') + (o.clip && this.clipStart(o.clip) != null ? ' linked' : ''),
+        style: { left: this.tStart(o) * this.pps + 'px', width: Math.max(4, o.dur * this.pps) + 'px', '--acc': o.accent || '#2f8cff' },
+        title: `${o.text}${o.sub ? ' · ' + o.sub : ''}${o.clip ? '\n🔗 Pegado a su vídeo (se mueve con él)' : ''}\nDoble clic para editar el texto`,
+      }, [
+        el('div', { class: 'nm', text: (o.clip ? '🔗 ' : '') + o.text }), el('div', { class: 'h l' }), el('div', { class: 'h r' }),
       ]);
       node.addEventListener('mousedown', (e) => this.textDown(e, o, node));
+      node.addEventListener('dblclick', () => { this.select(o.id); const i = $('#mPropsBody input[type=text]'); if (i) { i.focus(); i.select(); } });
       tt.append(node);
     }
     $('#mTotal').textContent = `Duración total ${fmtTime(total)}`;
@@ -428,7 +541,7 @@ const Montage = {
     this.select(o.id);
     const handle = e.target.classList.contains('h') ? (e.target.classList.contains('l') ? 'l' : 'r') : null;
     const x0 = e.clientX;
-    const orig = { start: o.start, dur: o.dur };
+    const orig = { start: this.tStart(o), dur: o.dur };
     let moved = false;
     const mv = (ev) => {
       const dx = ev.clientX - x0;
@@ -436,9 +549,9 @@ const Montage = {
       if (!moved) { moved = true; commit(); }
       const ds = dx / this.pps;
       if (handle === 'r') o.dur = clamp(orig.dur + ds, 0.5, 300);
-      else if (handle === 'l') { const s = clamp(orig.start + ds, 0, orig.start + orig.dur - 0.5); o.dur = orig.dur - (s - orig.start); o.start = s; }
-      else o.start = Math.max(0, orig.start + ds);
-      node.style.left = o.start * this.pps + 'px';
+      else if (handle === 'l') { const s = clamp(orig.start + ds, 0, orig.start + orig.dur - 0.5); o.dur = orig.dur - (s - orig.start); this.setTStart(o, s); }
+      else this.setTStart(o, orig.start + ds);
+      node.style.left = this.tStart(o) * this.pps + 'px';
       node.style.width = o.dur * this.pps + 'px';
       this.draw();
     };
@@ -499,17 +612,42 @@ const Montage = {
       ]);
       box.append(el('h4', { text: 'Titular (pantalla completa)', style: { margin: '0 0 10px' } }), form);
     } else {
+      if (!s.style) s.style = 'banda';
+      if (!s.size) s.size = 1;
+      const sizeLbl = el('span', { class: 'muted small', text: Math.round(s.size * 100) + '%' });
+      const size = el('input', { type: 'range', min: '0.6', max: '2.2', step: '0.05', value: s.size, style: { flex: '1' } });
+      size.addEventListener('input', ch(() => { s.size = Number(size.value); sizeLbl.textContent = Math.round(s.size * 100) + '%'; }));
+      const linkedClip = s.clip ? this.m.track.find((x) => x.id === s.clip) : null;
+      const linkRow = linkedClip
+        ? el('div', { class: 'small' }, [`🔗 Pegado a «${linkedClip.name || 'clip'}» (se mueve con él) `, el('button', { text: 'Despegar', onclick: () => { commit(); s.start = this.tStart(s); delete s.clip; delete s.offset; this.render(); } })])
+        : el('div', { class: 'small' }, ['Suelto en la línea de tiempo ', el('button', { text: '🔗 Pegar al vídeo de debajo', onclick: () => {
+          const st = this.tStart(s);
+          const r = this.starts().find((x) => x.it.type === 'clip' && st >= x.start && st < x.start + this.dur(x.it));
+          if (!r) return toast('No hay ningún vídeo debajo de este rótulo');
+          commit(); s.clip = r.it.id; s.offset = st - r.start; this.render();
+        } })]);
       form = el('div', { class: 'form' }, [
         el('label', { text: 'Texto' }), text('text'),
         el('label', { text: 'Segunda línea' }), text('sub'),
-        el('label', { text: 'Empieza' }), time(() => s.start, (t) => { s.start = Math.max(0, t); }),
+        el('label', { text: 'Estilo' }), sel('style', [['banda', 'Banda con color (clásico)'], ['caja', 'Caja con borde'], ['pildora', 'Píldora de color'], ['texto', 'Solo texto con sombra']]),
+        el('label', { text: 'Tamaño letra' }), el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, [size, sizeLbl]),
+        el('label', { text: 'Posición' }), sel('pos', [['bottom-left', 'Abajo izquierda'], ['bottom-center', 'Abajo centro'], ['bottom-right', 'Abajo derecha'], ['top-left', 'Arriba izquierda'], ['top-center', 'Arriba centro'], ['top-right', 'Arriba derecha'], ['center', 'Centro']]),
+        el('label', { text: 'Color acento' }), color('accent'),
+        el('label', { text: 'Color fondo' }), color('bg'),
+        el('label', { text: 'Color texto' }), color('fg'),
+        el('label', { text: 'Empieza' }), time(() => this.tStart(s), (t) => { this.setTStart(s, t); }),
         el('label', { text: 'Duración (s)' }), num('dur', 0.5, 300),
-        el('label', { text: 'Posición' }), sel('pos', [['bottom-left', 'Abajo izquierda'], ['bottom-center', 'Abajo centro'], ['top-left', 'Arriba izquierda'], ['top-right', 'Arriba derecha'], ['center', 'Centro']]),
-        el('label', { text: 'Fondo' }), color('bg'),
-        el('label', { text: 'Acento' }), color('accent'),
-        el('label', { text: 'Texto' }), color('fg'),
+        el('label', { text: 'Vídeo' }), linkRow,
       ]);
-      box.append(el('h4', { text: 'Rótulo sobre el vídeo', style: { margin: '0 0 10px' } }), form);
+      box.append(el('h4', { text: 'Rótulo sobre el vídeo', style: { margin: '0 0 10px' } }), form,
+        el('button', { class: 'wide', style: { marginTop: '12px' }, text: '✓ Aplicar este estilo a todos los rótulos', title: 'Estilo, tamaño, posición, fondo y color de texto. Cada rótulo mantiene su color de acento (el de su botón).', onclick: () => {
+          commit();
+          const keys = ['style', 'size', 'pos', 'bg', 'fg'];
+          for (const o of this.m.texts) for (const k of keys) o[k] = s[k];
+          this.m.textStyle = { ...(this.m.textStyle || {}), ...Object.fromEntries(keys.map((k) => [k, s[k]])) };
+          this.render(); this.draw();
+          toast(`Estilo aplicado a ${this.m.texts.length} rótulo(s). Los nuevos también lo usarán.`);
+        } }));
     }
     box.append(el('div', { style: { display: 'flex', gap: '6px', marginTop: '14px' } }, [
       el('button', { text: '⧉ Duplicar', onclick: () => this.duplicate() }),
@@ -613,7 +751,7 @@ const Montage = {
       if (r.it.fadeOut && local > d - 0.5) a = Math.max(a, 1 - (d - local) / 0.5);
       if (a > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(a, 0, 1)})`; ctx.fillRect(0, 0, this.cw, this.ch); }
     }
-    for (const o of this.m.texts) if (this.t >= o.start && this.t < o.start + o.dur) drawLowerThird(ctx, this.cw, this.ch, o);
+    for (const o of this.m.texts) { const s = this.tStart(o); if (this.t >= s && this.t < s + o.dur) drawLowerThird(ctx, this.cw, this.ch, o); }
   },
 
   onKey(e) {
@@ -639,10 +777,10 @@ const Montage = {
     const png = (fn) => { const c = document.createElement('canvas'); c.width = W; c.height = H; fn(c.getContext('2d')); return c.toDataURL('image/png'); };
     const segments = this.starts().map(({ it, start }) => {
       const d = this.dur(it);
-      const overlays = this.m.texts.filter((o) => o.start < start + d && o.start + o.dur > start).map((o) => ({
+      const overlays = this.m.texts.filter((o) => this.tStart(o) < start + d && this.tStart(o) + o.dur > start).map((o) => ({
         png: png((ctx) => drawLowerThird(ctx, W, H, o)),
-        from: Math.max(0, o.start - start),
-        to: Math.min(d, o.start + o.dur - start),
+        from: Math.max(0, this.tStart(o) - start),
+        to: Math.min(d, this.tStart(o) + o.dur - start),
       }));
       if (it.type === 'clip') {
         const b = this.binItem(it.src);
@@ -713,39 +851,76 @@ function drawTitleCard(ctx, W, H, it) {
   }
 }
 
+// Rótulo sobre el vídeo. Estilos: banda (clásico), caja, píldora y solo texto. o.size escala la letra.
+function roundRect(ctx, x, y, w, h, r) {
+  r = Math.min(r, h / 2, w / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 function drawLowerThird(ctx, W, H, o) {
-  const size = Math.round(H * 0.05), sub = Math.round(H * 0.033);
+  const k = clamp(Number(o.size) || 1, 0.4, 3);
+  const style = o.style || 'banda';
+  const accent = o.accent || '#2f8cff', bg = o.bg || '#0f2747', fg = o.fg || '#ffffff';
+  const size = Math.round(H * 0.05 * k), sub = Math.round(H * 0.033 * k);
   ctx.font = `800 ${size}px "Segoe UI", sans-serif`;
   const w1 = ctx.measureText(o.text || '').width;
   ctx.font = `600 ${sub}px "Segoe UI", sans-serif`;
   const w2 = o.sub ? ctx.measureText(o.sub).width : 0;
-  const padX = H * 0.03, padY = H * 0.02;
-  const bw = Math.max(w1, w2) + padX * 2 + H * 0.012;
+  const padX = H * 0.03 * k, padY = H * 0.02 * k;
+  const bar = style === 'banda' ? H * 0.014 * k : 0;
+  const bw = Math.min(W * 0.94, Math.max(w1, w2) + padX * 2 + bar);
   const bh = size * 1.15 + (o.sub ? sub * 1.35 : 0) + padY * 2;
   const m = H * 0.06;
+  const pos = o.pos || 'bottom-left';
   let x = m, y = H - bh - m;
-  if (o.pos === 'bottom-center') x = (W - bw) / 2;
-  if (o.pos === 'top-left') y = m;
-  if (o.pos === 'top-right') { y = m; x = W - bw - m; }
-  if (o.pos === 'center') { x = (W - bw) / 2; y = (H - bh) / 2; }
+  if (/center/.test(pos)) x = (W - bw) / 2;
+  if (/right/.test(pos)) x = W - bw - m;
+  if (/^top/.test(pos)) y = m;
+  if (pos === 'center') y = (H - bh) / 2;
+
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,.45)';
-  ctx.shadowBlur = H * 0.02;
-  ctx.fillStyle = hexToRgba(o.bg, 0.88);
-  ctx.fillRect(x, y, bw, bh);
+  if (style === 'banda') {
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = H * 0.02;
+    ctx.fillStyle = hexToRgba(bg, 0.88); ctx.fillRect(x, y, bw, bh);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = accent; ctx.fillRect(x, y, bar, bh);
+  } else if (style === 'caja') {
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = H * 0.02;
+    roundRect(ctx, x, y, bw, bh, H * 0.012 * k); ctx.fillStyle = hexToRgba(bg, 0.9); ctx.fill();
+    ctx.shadowBlur = 0; ctx.lineWidth = Math.max(2, H * 0.005 * k); ctx.strokeStyle = accent; ctx.stroke();
+  } else if (style === 'pildora') {
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = H * 0.02;
+    roundRect(ctx, x, y, bw, bh, bh / 2); ctx.fillStyle = accent; ctx.fill();
+  }
   ctx.restore();
-  ctx.fillStyle = o.accent;
-  ctx.fillRect(x, y, H * 0.012, bh);
-  ctx.fillStyle = o.fg;
+
+  const tx = x + padX + bar;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.font = `800 ${size}px "Segoe UI", sans-serif`;
-  ctx.fillText(o.text || '', x + padX + H * 0.012, y + padY);
-  if (o.sub) {
-    ctx.globalAlpha = 0.85;
-    ctx.font = `600 ${sub}px "Segoe UI", sans-serif`;
-    ctx.fillText(o.sub, x + padX + H * 0.012, y + padY + size * 1.2);
+  const drawText = (txt, font, ty, alpha) => {
+    ctx.font = font;
+    ctx.globalAlpha = alpha;
+    if (style === 'texto') {
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(3, H * 0.008 * k);
+      ctx.strokeStyle = 'rgba(0,0,0,.85)';
+      ctx.strokeText(txt, tx, ty);
+    }
+    ctx.fillStyle = style === 'pildora' && isLight(accent) ? '#111111' : fg;
+    ctx.fillText(txt, tx, ty);
     ctx.globalAlpha = 1;
+  };
+  drawText(o.text || '', `800 ${size}px "Segoe UI", sans-serif`, y + padY, 1);
+  if (o.sub) drawText(o.sub, `600 ${sub}px "Segoe UI", sans-serif`, y + padY + size * 1.2, 0.88);
+  if (style === 'texto') { // subrayado de color para identificar el botón
+    ctx.fillStyle = accent;
+    ctx.fillRect(tx, y + bh - padY * 0.6, Math.max(w1, w2) * 0.35, Math.max(3, H * 0.006 * k));
   }
 }
 

@@ -1500,16 +1500,7 @@ function bindSeqs() {
       [['single', 'Un solo vídeo seguido'], ['separate', 'Un archivo por secuencia (con su nombre)']], 'Exportar secuencias');
     if (mode) exportSequences(list, mode);
   };
-  $('#seqToMontage').onclick = async () => {
-    if (!App.p.video) return toast('Carga primero el vídeo del partido');
-    const { list, all } = markedOrAll();
-    if (!list.length) return toast('Todavía no hay secuencias');
-    const mode = await Boards.choice(`${all ? `Se llevarán TODAS las secuencias (${list.length})` : `Se llevarán ${list.length} secuencia(s)`} al Montaje. ¿Cómo quieres usar su titular?`,
-      [['none', 'Sin texto'], ['text', 'Rótulo encima del vídeo'], ['title', 'Pantalla de titular antes']], 'Llevar al montaje');
-    if (!mode) return;
-    await Montage.addSequences(list, mode);
-    setView('montage');
-  };
+  $('#seqToMontage').onclick = () => Montage.autoCompile();
 }
 
 // ================== Paneles redimensionables ==================

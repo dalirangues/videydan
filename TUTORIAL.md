@@ -88,6 +88,23 @@ Muestra el recuento por categoría (nosotros y rival), el % de acciones positiva
 Botones: **Informe PDF**, **Exportar CSV** (se abre con Excel) y **datos JSON**.
 
 ## 5. Montaje (el vídeo final, al estilo de VideoPad)
+**⚡ Compilación automática** (botón del Montaje o "⚡ Montaje" en la columna de Secuencias):
+1. Elige qué secuencias entran: todas, las marcadas o una playlist.
+2. Elige el orden: por minuto, o agrupadas por botón (con una pantalla de titular al empezar cada botón).
+3. Opcionalmente, una portada con el partido, la competición y la fecha.
+4. Elige el rótulo de cada secuencia: el nombre del botón con tu titular debajo, con el color de ese botón.
+
+Cada rótulo va 🔗 **pegado a su vídeo**: si arrastras el vídeo a otro sitio, el rótulo se va con él.
+
+**Editar un rótulo:** haz clic (o doble clic) en él, en la pista Rótulos. En **Propiedades** cambias:
+- texto y segunda línea;
+- estilo (banda, caja, píldora o solo texto);
+- tamaño de letra;
+- posición y colores.
+
+**"Aplicar este estilo a todos los rótulos"** copia el estilo a todos, y cada uno conserva el color de su botón.
+
+**Montaje a mano:**
 1. **+ Importar** los cortes exportados, o arrastra los archivos desde el Explorador.
 2. Arrastra los clips a la pista **Vídeo** (o haz doble clic en ellos). Para reordenar, arrástralos dentro de la pista.
 3. Para recortar, arrastra los **bordes** del clip. Para dividirlo, coloca el cabezal y pulsa **✂ Cortar** (tecla S).

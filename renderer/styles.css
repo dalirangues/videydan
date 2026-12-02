@@ -323,6 +323,7 @@ table.edit input.key { width: 44px; text-align: center; text-transform: uppercas
 .m-item.clip { background: linear-gradient(180deg, #2b5ea8, #1f467f); }
 .m-item.title { background: linear-gradient(180deg, #7b3fb0, #5a2c84); }
 .m-item.text { background: linear-gradient(180deg, #b7791f, #8a5a14); }
+.m-item.text.linked { background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 70%, #000), color-mix(in srgb, var(--acc) 45%, #000)); border-left: 4px solid var(--acc); }
 .m-item.sel { outline: 2px solid #fff; outline-offset: -1px; }
 .m-item .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .m-item .du { opacity: .75; font-size: 10px; }
