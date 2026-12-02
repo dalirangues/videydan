@@ -1,7 +1,7 @@
 {
   "name": "videydan",
   "productName": "Videydan",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Videydan 1.0: análisis de vídeo de fútbol sala, montaje, conversión y descarga.",
   "main": "main.js",
   "scripts": {
@@ -35,7 +35,10 @@
       "package.json"
     ],
     "extraResources": [
-      { "from": "TUTORIAL.md", "to": "TUTORIAL.md" }
+      {
+        "from": "TUTORIAL.md",
+        "to": "TUTORIAL.md"
+      }
     ],
     "asar": true,
     "publish": [
@@ -47,9 +50,24 @@
       }
     ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png",
-      "extraResources": [{ "from": "bin/win", "to": "bin", "filter": ["*.exe"] }]
+      "extraResources": [
+        {
+          "from": "bin/win",
+          "to": "bin",
+          "filter": [
+            "*.exe"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -61,19 +79,36 @@
       "uninstallDisplayName": "Videydan 1.0",
       "artifactName": "Videydan-Setup-${version}.exe",
       "language": "3082",
-      "installerLanguages": ["es_ES"]
+      "installerLanguages": [
+        "es_ES"
+      ]
     },
     "mac": {
       "target": [
-        { "target": "dmg", "arch": ["universal"] },
-        { "target": "zip", "arch": ["universal"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
       ],
       "icon": "build/icon.png",
       "category": "public.app-category.video",
       "identity": "-",
       "hardenedRuntime": false,
       "artifactName": "Videydan-${version}-mac.${ext}",
-      "extraResources": [{ "from": "bin/mac", "to": "bin" }],
+      "extraResources": [
+        {
+          "from": "bin/mac",
+          "to": "bin"
+        }
+      ],
       "x64ArchFiles": "Contents/Resources/bin/*"
     },
     "dmg": {
