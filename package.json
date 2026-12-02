@@ -1,0 +1,83 @@
+{
+  "name": "videydan",
+  "productName": "Videydan",
+  "version": "1.0.1",
+  "description": "Videydan 1.0: análisis de vídeo de fútbol sala, montaje, conversión y descarga.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "bin:win": "node scripts/prepare-bin.js win",
+    "bin:mac": "node scripts/prepare-bin.js mac",
+    "dist": "node scripts/prepare-bin.js win && electron-builder --win nsis --publish never",
+    "dist:mac": "node scripts/prepare-bin.js mac && electron-builder --mac dmg zip --universal --publish never"
+  },
+  "author": "Videydan",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "build": {
+    "appId": "com.videydan.app",
+    "productName": "Videydan",
+    "copyright": "Videydan 1.0",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      { "from": "TUTORIAL.md", "to": "TUTORIAL.md" }
+    ],
+    "asar": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "dalirangues",
+        "repo": "videydan",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png",
+      "extraResources": [{ "from": "bin/win", "to": "bin", "filter": ["*.exe"] }]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Videydan 1.0",
+      "uninstallDisplayName": "Videydan 1.0",
+      "artifactName": "Videydan-Setup-${version}.exe",
+      "language": "3082",
+      "installerLanguages": ["es_ES"]
+    },
+    "mac": {
+      "target": [
+        { "target": "dmg", "arch": ["universal"] },
+        { "target": "zip", "arch": ["universal"] }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.video",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "Videydan-${version}-mac.${ext}",
+      "extraResources": [{ "from": "bin/mac", "to": "bin" }],
+      "x64ArchFiles": "Contents/Resources/bin/*"
+    },
+    "dmg": {
+      "title": "Videydan ${version}"
+    }
+  }
+}

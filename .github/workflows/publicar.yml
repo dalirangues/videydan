@@ -1,0 +1,38 @@
+# Crea los instaladores de Windows y Mac y los publica como versión nueva en GitHub.
+# Se lanza al subir una etiqueta de versión (v1.0.2, v1.1.0…) con «publicar-actualizacion.bat».
+name: Publicar versión de Videydan
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  instaladores:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bin: win
+            build: npx electron-builder --win nsis --publish always
+          - os: macos-14
+            bin: mac
+            build: npx electron-builder --mac dmg zip --universal --publish always
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Descargar ffmpeg y yt-dlp
+        run: node scripts/prepare-bin.js ${{ matrix.bin }}
+      - name: Crear y publicar el instalador
+        run: ${{ matrix.build }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

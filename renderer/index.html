@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: file:; media-src 'self' file: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Videydan 1.0</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ===== Barra superior ===== -->
+  <header id="topbar">
+    <div class="brand" title="Videydan 1.0"><span class="logo">V</span><span class="brand-name">VIDEYDAN <b>1.0</b></span></div>
+    <div class="file-actions">
+      <button id="btnNew" title="Nuevo análisis">Nuevo</button>
+      <button id="btnOpenProject" title="Abrir análisis (Ctrl+O)">Abrir</button>
+      <button id="btnSave" title="Guardar (Ctrl+S)">Guardar</button>
+      <button id="btnOpenVideo" class="accent" title="Cargar el vídeo del partido">Cargar vídeo</button>
+    </div>
+    <div id="projectName" class="project-name" title="Nombre del análisis">Nuevo análisis</div>
+    <nav class="views">
+      <button data-view="analysis" class="active">Análisis</button>
+      <button data-view="stats">Estadísticas</button>
+      <button data-view="montage">Montaje</button>
+      <button data-view="tools">Convertir y descargar</button>
+    </nav>
+    <div class="right-actions">
+      <button id="btnUpdate" class="accent hidden" title="Hay una versión nueva de Videydan">⬆ Actualizar</button>
+      <button id="btnTemplate" title="Botonera, jugadores y datos del partido">⚙ Configurar</button>
+      <button id="btnHelp" title="Atajos de teclado">?</button>
+    </div>
+  </header>
+
+  <!-- ===== Vista de análisis ===== -->
+  <main id="analysisView">
+    <aside id="seqCol">
+      <div class="m-head"><b>Secuencias</b> <span id="seqCount" class="pill">0</span><span class="grow"></span>
+        <select id="seqOrder" title="Orden"><option value="time">Por minuto</option><option value="new">Últimas primero</option><option value="cat">Por botón</option></select>
+      </div>
+      <div class="seq-tools"><input id="seqSearch" type="search" placeholder="Buscar por titular o botón…"></div>
+      <div id="seqList" class="seq-list"></div>
+      <div class="seq-foot">
+        <label class="inline"><input type="checkbox" id="seqAll"> Todas</label>
+        <span class="grow"></span>
+        <button id="seqToPl" title="Añadir las marcadas a la playlist actual">+ Playlist</button>
+        <button id="seqExport" title="Exportar las marcadas (o todas) con su nombre">⬇ Exportar</button>
+        <button id="seqToMontage" class="accent" title="Llevar las marcadas al Montaje con su titular">→ Montaje</button>
+      </div>
+    </aside>
+    <div class="splitter v" data-var="--left-w" data-side="left" data-min="190" data-max="600" title="Arrastra para cambiar el tamaño (doble clic: restaurar)"></div>
+    <section id="leftCol">
+      <div id="stage">
+        <video id="video" preload="auto"></video>
+        <canvas id="overlay"></canvas>
+        <div id="emptyStage">
+          <div class="empty-box">
+            <div class="hero-title">VIDEYDAN <span>1.0</span></div>
+            <div class="hero-sub">Análisis de vídeo · Fútbol sala</div>
+            <div class="empty-icon">▶</div>
+            <h2>Carga el vídeo del partido</h2>
+            <p>MP4, MOV, MKV, AVI… Si el formato no es compatible, el programa lo convierte.</p>
+            <button id="btnEmptyOpen" class="accent big">Cargar vídeo</button>
+            <button id="btnEmptyProject" class="big">Abrir análisis guardado</button>
+          </div>
+        </div>
+        <div id="drawBar" class="hidden">
+          <div class="tools">
+            <button data-tool="arrow" class="active" title="Flecha (desplazamiento)">➜</button>
+            <button data-tool="dash" title="Flecha discontinua (pase)">⇢</button>
+            <button data-tool="line" title="Línea">╱</button>
+            <button data-tool="pen" title="Mano alzada">✎</button>
+            <button data-tool="ellipse" title="Círculo">◯</button>
+            <button data-tool="zone" title="Zona">▭</button>
+            <button data-tool="spot" title="Foco (oscurece el resto)">◉</button>
+            <button data-tool="player" title="Jugador numerado">①</button>
+            <button data-tool="text" title="Texto">T</button>
+          </div>
+          <div class="colors">
+            <button data-color="#ffeb3b" class="active" style="--c:#ffeb3b"></button>
+            <button data-color="#ffffff" style="--c:#ffffff"></button>
+            <button data-color="#ff3d3d" style="--c:#ff3d3d"></button>
+            <button data-color="#2f8cff" style="--c:#2f8cff"></button>
+            <button data-color="#22d36b" style="--c:#22d36b"></button>
+            <button data-color="#111111" style="--c:#111111"></button>
+          </div>
+          <select id="drawWidth" title="Grosor">
+            <option value="3">Fino</option>
+            <option value="5" selected>Medio</option>
+            <option value="8">Grueso</option>
+          </select>
+          <button id="drawUndo" title="Deshacer trazo (Ctrl+Z)">↶</button>
+          <button id="drawClear" title="Borrar todo">Borrar</button>
+          <span class="sep"></span>
+          <label class="inline">Pausa <input id="drawDur" type="number" min="1" max="30" step="0.5" value="3"> s</label>
+          <button id="drawSave" class="accent">Guardar dibujo</button>
+          <button id="drawFrame" title="Guardar como imagen PNG">PNG</button>
+          <button id="drawExit" title="Salir del modo dibujo (Esc)">✕</button>
+        </div>
+        <div id="pauseBadge" class="hidden">Pausa de dibujo</div>
+        <div id="playlistBadge" class="hidden"></div>
+      </div>
+
+      <div id="controls">
+        <button id="cPrevFrame" title="Fotograma anterior (Shift+←)">⏮</button>
+        <button id="cBack" title="-3 s (←)">-3s</button>
+        <button id="cPlay" class="play" title="Reproducir / pausa (Espacio)">▶</button>
+        <button id="cFwd" title="+3 s (→)">+3s</button>
+        <button id="cNextFrame" title="Fotograma siguiente (Shift+→)">⏭</button>
+        <span id="cTime" class="time">00:00 / 00:00</span>
+        <select id="cSpeed" title="Velocidad (↑ / ↓)">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="0.75">0.75×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
+        <button id="cMute" title="Silenciar">🔊</button>
+        <span class="grow"></span>
+        <label class="inline toggle" title="Al reproducir, el vídeo se para en los dibujos guardados"><input type="checkbox" id="cPauses" checked> Pausas de dibujo</label>
+        <button id="cDraw" title="Modo dibujo (D)">✎ Dibujar</button>
+        <button id="cFrame" title="Guardar fotograma como PNG">📷</button>
+        <button id="cFull" title="Pantalla completa (F)">⛶</button>
+      </div>
+
+      <div id="quickBar" class="hidden"></div>
+
+      <div class="splitter h" data-var="--tl-h" data-side="bottom" data-min="90" data-max="600" title="Arrastra para cambiar el tamaño (doble clic: restaurar)"></div>
+      <div id="timelineWrap">
+        <div class="tl-head">
+          <span>Línea de tiempo</span>
+          <span class="grow"></span>
+          <label class="inline">Zoom <input id="tlZoom" type="range" min="1" max="40" step="0.5" value="1"></label>
+          <button id="tlFit" title="Ver todo el partido">Ajustar</button>
+        </div>
+        <div id="timelineBox"><canvas id="timeline"></canvas></div>
+      </div>
+    </section>
+
+    <div class="splitter v" data-var="--right-w" data-side="right" data-min="280" data-max="900" title="Arrastra para cambiar el tamaño (doble clic: restaurar)"></div>
+
+    <aside id="rightCol">
+      <div class="tabs">
+        <button data-tab="tags" class="active">Botonera</button>
+        <button data-tab="events">Eventos <span id="evCount" class="pill">0</span></button>
+        <button data-tab="playlists">Playlists</button>
+        <button data-tab="drawings">Dibujos</button>
+      </div>
+
+      <!-- Botonera -->
+      <div class="tabpane active" id="tab-tags">
+        <div class="board-bar">
+          <select id="boardSel" title="Botonera en uso"></select>
+          <button id="boardSave" title="Guardar la botonera">💾</button>
+          <button id="boardEdit" title="Crear y editar botones">✎ Editar</button>
+          <button id="boardManage" title="Mis botoneras: renombrar, duplicar, exportar, predeterminada…">☰</button>
+        </div>
+        <div class="board-format">
+          <label class="inline" title="Tamaño de los botones">Tamaño <input type="range" id="tagSize" min="0.6" max="2" step="0.05" value="1"></label>
+          <label class="inline">Columnas <select id="tagCols"><option value="0">Auto</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+        </div>
+        <div class="team-toggle" title="Cambiar equipo con Tab">
+          <button data-team="home" class="active" id="teamHomeBtn">Salburua</button>
+          <button data-team="away" id="teamAwayBtn">Rival</button>
+        </div>
+        <div class="tag-options">
+          <label class="inline toggle" title="Pulsa una vez para empezar y otra para terminar"><input type="checkbox" id="durMode"> Modo inicio / fin</label>
+          <button id="btnHalf" title="Marca el inicio de la 2ª parte en el tiempo actual">Marcar 2ª parte</button>
+        </div>
+        <div id="tagGrid"></div>
+        <p class="hint">Pulsa el botón o su tecla: se crea una secuencia en la columna de la izquierda, donde puedes ponerle un titular. <kbd>Tab</kbd> cambia de equipo. <b>Clic derecho</b> sobre un botón para cambiar su nombre o sus segundos antes/después.</p>
+      </div>
+
+      <!-- Eventos -->
+      <div class="tabpane" id="tab-events">
+        <div class="filters">
+          <select id="fCat"><option value="">Todas las categorías</option></select>
+          <select id="fTeam"><option value="">Ambos equipos</option><option value="home">Salburua</option><option value="away">Rival</option></select>
+          <select id="fPlayer"><option value="">Todos los jugadores</option></select>
+          <select id="fRating"><option value="">Cualquier valoración</option><option value="1">Positivas</option><option value="-1">Negativas</option><option value="0">Sin valorar</option></select>
+          <input id="fText" type="search" placeholder="Buscar en notas…">
+        </div>
+        <div class="list-actions">
+          <label class="inline"><input type="checkbox" id="selAll"> Todo</label>
+          <select id="selPlaylist" title="Playlist destino"></select>
+          <button id="btnAddSel" title="Añadir los eventos seleccionados a la playlist">+ Añadir a playlist</button>
+          <button id="btnPlaySel" title="Reproducir los eventos filtrados seguidos">▶ Ver filtrados</button>
+        </div>
+        <div id="eventList" class="list"></div>
+      </div>
+
+      <!-- Playlists -->
+      <div class="tabpane" id="tab-playlists">
+        <div class="pl-head">
+          <select id="plSelect"></select>
+          <button id="plNew" title="Nueva playlist">+ Nueva</button>
+          <button id="plRename" title="Renombrar">✎</button>
+          <button id="plDelete" title="Eliminar playlist">🗑</button>
+        </div>
+        <div class="pl-actions">
+          <button id="plPlay" class="accent">▶ Reproducir</button>
+          <label class="inline"><input type="checkbox" id="plDrawings" checked> Con dibujos</label>
+          <button id="plExport" title="Un solo vídeo con todos los clips">Exportar vídeo</button>
+          <button id="plExportSep" title="Un archivo por clip">Clips sueltos</button>
+        </div>
+        <div id="plInfo" class="muted small"></div>
+        <div id="plItems" class="list"></div>
+        <p class="hint">Arrastra para reordenar. Añade clips desde la pestaña Eventos o con el botón ＋ de cada evento.</p>
+      </div>
+
+      <!-- Dibujos -->
+      <div class="tabpane" id="tab-drawings">
+        <button id="btnNewDrawing" class="accent wide">✎ Dibujar en el fotograma actual</button>
+        <div id="drawList" class="list"></div>
+        <p class="hint">Los dibujos se guardan en un instante del vídeo. Al reproducir (y al exportar) el vídeo se para ahí unos segundos mostrando el dibujo.</p>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ===== Vista de estadísticas ===== -->
+  <section id="statsView" class="hidden">
+    <div class="stats-head">
+      <h2 id="statsTitle">Estadísticas</h2>
+      <select id="sPeriod"><option value="all">Partido completo</option><option value="1">1ª parte</option><option value="2">2ª parte</option></select>
+      <span class="grow"></span>
+      <button id="sCsv">Exportar CSV</button>
+      <button id="sJson">Exportar datos (JSON)</button>
+      <button id="sPdf" class="accent">Informe PDF</button>
+    </div>
+    <div id="statsBody"></div>
+  </section>
+
+  <!-- ===== Vista de montaje ===== -->
+  <section id="montageView" class="hidden">
+    <div id="mTop">
+      <aside id="mBin" class="m-panel">
+        <div class="m-head"><b>Clips</b><span class="grow"></span>
+          <button id="mImport" class="accent" title="Importar vídeos (cortes exportados u otros)">+ Importar</button>
+        </div>
+        <div id="mBinList" class="m-bin-list"></div>
+        <p class="hint">Arrastra los clips a la pista de vídeo, o haz doble clic para añadirlos al final. También puedes soltar archivos aquí desde el Explorador.</p>
+      </aside>
+      <div class="splitter v" data-var="--m-bin-w" data-side="left" data-min="180" data-max="600"></div>
+      <div id="mPreview">
+        <div id="mStage"><video id="mVideo" preload="auto"></video><canvas id="mCanvas"></canvas>
+          <div id="mEmpty" class="m-empty">
+            <div class="hero-title">VIDEYDAN <span>1.0</span></div>
+            <div class="hero-sub">Montaje de vídeo</div>
+            <p class="muted">Importa clips y arrástralos a la línea de tiempo.<br>Añade titulares y rótulos y exporta el vídeo final.</p>
+          </div>
+        </div>
+        <div class="m-controls">
+          <button id="mStart" title="Ir al inicio (Inicio)">⏮</button>
+          <button id="mPlay" class="play" title="Reproducir / pausa (Espacio)">▶</button>
+          <button id="mEnd" title="Ir al final (Fin)">⏭</button>
+          <span id="mTime" class="time">00:00 / 00:00</span>
+          <span class="grow"></span>
+          <button id="mExport" class="accent" title="Exportar el montaje a MP4">⬇ Exportar vídeo</button>
+        </div>
+      </div>
+      <div class="splitter v" data-var="--m-props-w" data-side="right" data-min="220" data-max="600"></div>
+      <aside id="mProps" class="m-panel">
+        <div class="m-head"><b>Propiedades</b></div>
+        <div id="mPropsBody" class="m-props-body"></div>
+      </aside>
+    </div>
+    <div class="splitter h" data-var="--m-tl-h" data-side="bottom" data-min="140" data-max="600"></div>
+    <div id="mTimeline">
+      <div class="m-tl-tools">
+        <button id="mAddTitle" title="Añadir un titular a pantalla completa en el punto actual">+ Titular</button>
+        <button id="mAddText" title="Añadir un rótulo sobre el vídeo en el punto actual">+ Rótulo</button>
+        <span class="sep"></span>
+        <button id="mSplit" title="Cortar el clip en el cabezal (S)">✂ Cortar</button>
+        <button id="mDup" title="Duplicar (Ctrl+D)">⧉ Duplicar</button>
+        <button id="mDel" title="Eliminar (Supr)">🗑 Eliminar</button>
+        <span class="grow"></span>
+        <span id="mTotal" class="muted"></span>
+        <label class="inline">Zoom <input id="mZoom" type="range" min="4" max="200" step="1" value="30"></label>
+      </div>
+      <div id="mTracks">
+        <div class="m-labels">
+          <div class="m-lab ruler-lab"></div>
+          <div class="m-lab">Rótulos</div>
+          <div class="m-lab">Vídeo</div>
+        </div>
+        <div id="mScroll">
+          <div id="mInner">
+            <div id="mRuler"></div>
+            <div id="mTrackText" class="m-track"></div>
+            <div id="mTrackVideo" class="m-track"></div>
+            <div id="mPlayhead"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Convertir y descargar ===== -->
+  <section id="toolsView" class="hidden">
+    <div class="tools-grid">
+      <div class="card">
+        <h3>🔄 Convertir formato</h3>
+        <p class="muted small">Cambia la extensión o el formato de tus vídeos (por ejemplo, de MOV, AVI o MTS a MP4) o extrae solo el audio.</p>
+        <div id="cvDrop" class="drop-zone">
+          <div id="cvList" class="list"></div>
+          <div class="drop-hint">Arrastra aquí los vídeos o <button id="cvAdd">elige archivos</button></div>
+        </div>
+        <div class="form" style="margin-top:12px">
+          <label>Formato de salida</label>
+          <select id="cvFormat">
+            <option value="mp4" selected>MP4 (H.264) — recomendado, funciona en todo</option>
+            <option value="mov">MOV (H.264) — Mac / iPhone</option>
+            <option value="mkv">MKV (H.264)</option>
+            <option value="webm">WebM (VP9) — web</option>
+            <option value="avi">AVI (Xvid) — equipos antiguos</option>
+            <option value="mp3">MP3 — solo audio</option>
+            <option value="m4a">M4A — solo audio</option>
+            <option value="wav">WAV — solo audio sin compresión</option>
+          </select>
+          <label>Calidad</label>
+          <select id="cvQuality"><option value="alta">Alta (archivo más grande)</option><option value="media" selected>Media (equilibrada)</option><option value="baja">Baja (para enviar por WhatsApp)</option></select>
+          <label>Resolución máxima</label>
+          <select id="cvHeight"><option value="">Igual que el original</option><option value="1080">1080p (Full HD)</option><option value="720">720p (HD)</option><option value="480">480p</option></select>
+          <label>Guardar en</label>
+          <div class="folder-pick"><span id="cvDir" class="muted">La misma carpeta que el original</span><button id="cvDirBtn">Cambiar…</button><button id="cvDirReset" title="Volver a la carpeta del original">↺</button></div>
+        </div>
+        <div class="tool-actions">
+          <button id="cvClear">Vaciar lista</button>
+          <span class="grow"></span>
+          <button id="cvGo" class="accent big">Convertir</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>⬇ Descargar vídeo de internet</h3>
+        <p class="muted small">Pega el enlace de un vídeo (YouTube, Vimeo, la web de la federación…) y descárgalo como vídeo o solo el audio.</p>
+        <div id="gAccount" class="g-account"></div>
+        <div id="dlMissing" class="notice hidden">
+          <b>Falta un componente gratuito (yt-dlp).</b> Para activar las descargas, abre PowerShell y ejecuta:
+          <code>winget install yt-dlp.yt-dlp</code>
+          Después cierra y vuelve a abrir Videydan.
+          <button id="dlRecheck">Comprobar de nuevo</button>
+        </div>
+        <div class="form">
+          <label>Enlace</label>
+          <input id="dlUrl" type="text" placeholder="https://www.youtube.com/watch?v=…">
+          <label>Descargar como</label>
+          <select id="dlMode"><option value="1080" selected>Vídeo MP4 (hasta 1080p)</option><option value="720">Vídeo MP4 (hasta 720p, más ligero)</option><option value="480">Vídeo MP4 (hasta 480p)</option><option value="audio">Solo audio MP3</option></select>
+          <label>Guardar en</label>
+          <div class="folder-pick"><span id="dlDir" class="muted"></span><button id="dlDirBtn">Cambiar…</button></div>
+          <label title="Para vídeos de Vimeo (u otras webs) protegidos con contraseña">Contraseña del vídeo</label>
+          <input id="dlPass" type="password" autocomplete="off" placeholder="Solo si el vídeo la tiene (p. ej. Vimeo)">
+        </div>
+        <details class="adv">
+          <summary>Otras formas de usar tu sesión</summary>
+          <div class="form" style="margin-top:8px">
+            <label>Sesión</label>
+            <div>
+              <select id="dlAuth" style="width:100%">
+                <option value="auto">Automático: mi cuenta de Google si he iniciado sesión (recomendado)</option>
+                <option value="none">Sin sesión</option>
+                <option value="browser:firefox">Sesión abierta en Firefox</option>
+                <option value="browser:edge">Sesión de Edge (ciérralo antes de descargar)</option>
+                <option value="browser:chrome">Sesión de Chrome (ciérralo antes de descargar)</option>
+                <option value="file">Archivo cookies.txt…</option>
+              </select>
+              <div id="dlAuthInfo" class="auth-info" style="margin-top:6px"></div>
+            </div>
+          </div>
+        </details>
+        <div class="tool-actions">
+          <span id="dlVersion" class="muted small"></span>
+          <span class="grow"></span>
+          <button id="dlGo" class="accent big">Descargar</button>
+        </div>
+        <div id="dlDone" class="list" style="margin-top:10px"></div>
+        <p class="hint">Descarga solo vídeos propios o que tengas permiso para usar (partidos del club, vídeos con licencia libre…). Respeta los derechos de autor y las condiciones de cada web.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Modales ===== -->
+  <div id="modal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head"><h3 id="modalTitle"></h3><button id="modalClose">✕</button></div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFoot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <div id="progress" class="modal hidden">
+    <div class="modal-box small">
+      <h3 id="progressLabel">Procesando…</h3>
+      <div class="bar"><div id="progressBar"></div></div>
+      <p class="muted small" id="progressNote">Puede tardar unos minutos según la duración de los clips.</p>
+      <div style="text-align:right"><button id="progressCancel" class="danger hidden">Cancelar</button></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="js/util.js"></script>
+  <script src="js/shapes.js"></script>
+  <script src="js/timeline.js"></script>
+  <script src="js/stats.js"></script>
+  <script src="js/montage.js"></script>
+  <script src="js/tools.js"></script>
+  <script src="js/boards.js"></script>
+  <script src="js/updates.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
