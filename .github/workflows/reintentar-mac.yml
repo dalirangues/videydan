@@ -1,0 +1,38 @@
+# Vuelve a crear SOLO el instalador de Mac de una versión ya publicada.
+# Se lanza subiendo una etiqueta «mac-vX.Y.Z» (p. ej. mac-v1.0.6). No hace falta entrar en GitHub.
+name: Reintentar instalador de Mac
+
+on:
+  push:
+    tags: ['mac-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  datos:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: echo "version=${GITHUB_REF_NAME#mac-}" >> "$GITHUB_OUTPUT"
+
+  mac:
+    needs: datos
+    uses: ./.github/workflows/instalador.yml
+    with:
+      os: macos-latest
+      bin: mac
+      build: npx electron-builder --mac dmg zip --universal --publish always
+      ref: ${{ needs.datos.outputs.version }}
+
+  mac-respaldo:
+    needs: [datos, mac]
+    if: ${{ always() && needs.mac.result != 'success' }}
+    uses: ./.github/workflows/instalador.yml
+    with:
+      os: macos-15-intel
+      bin: mac
+      build: npx electron-builder --mac dmg zip --universal --publish always
+      ref: ${{ needs.datos.outputs.version }}

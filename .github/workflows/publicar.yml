@@ -1,5 +1,5 @@
 # Crea los instaladores de Windows y Mac y los publica como versión nueva en GitHub.
-# Se lanza al subir una etiqueta de versión (v1.0.2, v1.1.0…) con «publicar-actualizacion.bat».
+# Se lanza al subir una etiqueta de versión (v1.0.7, v1.1.0…) con «publicar-actualizacion.bat».
 name: Publicar versión de Videydan
 
 on:
@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  # 1) Crear la versión (una sola vez) para que los dos instaladores se suban a la misma
+  # 1) Crear la versión (una sola vez) para que los instaladores se suban a la misma
   version:
     runs-on: ubuntu-latest
     steps:
@@ -23,30 +23,33 @@ jobs:
             --title "Videydan ${GITHUB_REF_NAME#v}" \
             --notes "Descarga: Windows → Videydan-Setup-${GITHUB_REF_NAME#v}.exe · Mac → Videydan-${GITHUB_REF_NAME#v}-mac.dmg"
 
-  # 2) Crear y subir los instaladores
-  instaladores:
+  # 2a) Windows
+  windows:
     needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            bin: win
-            build: npx electron-builder --win nsis --publish always
-          - os: macos-latest
-            bin: mac
-            build: npx electron-builder --mac dmg zip --universal --publish always
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Instalar dependencias
-        run: npm ci
-      - name: Descargar ffmpeg y yt-dlp
-        run: node scripts/prepare-bin.js ${{ matrix.bin }}
-      - name: Crear y publicar el instalador
-        run: ${{ matrix.build }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    uses: ./.github/workflows/instalador.yml
+    with:
+      os: windows-latest
+      bin: win
+      build: npx electron-builder --win nsis --publish always
+      ref: ${{ github.ref_name }}
+
+  # 2b) Mac (chip Apple). A veces GitHub no tiene Macs libres y lo cancela…
+  mac:
+    needs: version
+    uses: ./.github/workflows/instalador.yml
+    with:
+      os: macos-latest
+      bin: mac
+      build: npx electron-builder --mac dmg zip --universal --publish always
+      ref: ${{ github.ref_name }}
+
+  # 2c) …y entonces se intenta en un Mac Intel (el instalador sirve para los dos tipos de Mac)
+  mac-respaldo:
+    needs: mac
+    if: ${{ always() && needs.mac.result != 'success' }}
+    uses: ./.github/workflows/instalador.yml
+    with:
+      os: macos-15-intel
+      bin: mac
+      build: npx electron-builder --mac dmg zip --universal --publish always
+      ref: ${{ github.ref_name }}
