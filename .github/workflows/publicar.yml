@@ -5,13 +5,27 @@ name: Publicar versión de Videydan
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  # 1) Crear la versión (una sola vez) para que los dos instaladores se suban a la misma
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Crear la versión en GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "Videydan ${GITHUB_REF_NAME#v}" \
+            --notes "Descarga: Windows → Videydan-Setup-${GITHUB_REF_NAME#v}.exe · Mac → Videydan-${GITHUB_REF_NAME#v}-mac.dmg"
+
+  # 2) Crear y subir los instaladores
   instaladores:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -19,7 +33,7 @@ jobs:
           - os: windows-latest
             bin: win
             build: npx electron-builder --win nsis --publish always
-          - os: macos-14
+          - os: macos-latest
             bin: mac
             build: npx electron-builder --mac dmg zip --universal --publish always
     runs-on: ${{ matrix.os }}
