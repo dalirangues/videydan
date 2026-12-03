@@ -20,8 +20,8 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --title "Videydan ${GITHUB_REF_NAME#v}" \
-            --notes "Descarga: Windows → Videydan-Setup-${GITHUB_REF_NAME#v}.exe · Mac → Videydan-${GITHUB_REF_NAME#v}-mac.dmg"
+            --title "Videydan 1.0 · actualización del $(date +%d/%m/%Y)" \
+            --notes "Windows: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Videydan-1.0-Windows.exe — Mac: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Videydan-1.0-Mac.dmg (estos enlaces no cambian nunca: siempre descargan la última actualización)."
 
   # 2a) Windows
   windows:

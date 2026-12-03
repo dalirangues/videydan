@@ -39,7 +39,7 @@ jobs:
           TAG: ${{ inputs.ref }}
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Videydan ${TAG#v}" --notes "Videydan ${TAG#v}" || true
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Videydan 1.0 · actualización del $(date +%d/%m/%Y)" --notes "Videydan 1.0" || true
           shopt -s nullglob
           files=(dist/*.exe dist/*.dmg dist/*.zip dist/*.blockmap dist/latest*.yml)
           keep=()

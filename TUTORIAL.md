@@ -1,13 +1,14 @@
 # Videydan 1.0: tutorial rápido
 
 **Instalarlo en otro ordenador (p. ej. el de tu profesor):**
-1. Pásale el archivo `Videydan-Setup-1.0.0.exe`: por pendrive, o por Google Drive o WeTransfer, porque pesa unos 200 MB y no cabe en un correo.
+1. Pásale el archivo `Videydan-1.0-Windows.exe` (o el enlace de descarga de abajo): por pendrive, o por Google Drive o WeTransfer, porque pesa unos 200 MB y no cabe en un correo.
 2. Al abrirlo, Windows puede mostrar "Windows protegió su PC", porque el programa no está firmado. Hay que pulsar **Más información → Ejecutar de todas formas**.
 3. Siguiente, Siguiente, Instalar. Se crea el acceso directo **Videydan 1.0** en el escritorio. ffmpeg y el descargador ya van incluidos.
 
-**Descargar siempre la última versión:** https://github.com/dalirangues/videydan/releases/latest
-- Windows: `Videydan-Setup-x.y.z.exe`.
-- Mac (Intel o chip Apple): `Videydan-x.y.z-mac.dmg`.
+**Descargar siempre la última versión** (enlaces que no cambian nunca):
+- Windows: https://github.com/dalirangues/videydan/releases/latest/download/Videydan-1.0-Windows.exe
+- Mac: https://github.com/dalirangues/videydan/releases/latest/download/Videydan-1.0-Mac.dmg
+El de Mac sirve para Mac Intel y para Mac con chip Apple.
 
 **Instalarlo en un Mac:**
 1. Abre el `.dmg` y arrastra **Videydan** a la carpeta **Aplicaciones**.
@@ -103,6 +104,20 @@ Cada rótulo va 🔗 **pegado a su vídeo**: si arrastras el vídeo a otro sitio
 - posición y colores.
 
 **"Aplicar este estilo a todos los rótulos"** copia el estilo a todos, y cada uno conserva el color de su botón.
+
+**Plantillas de portada** (en la ventana de compilación o en Propiedades de cada titular):
+- Salburua: verdes con el escudo difuminado.
+- Estadio: foto de la pista con el escudo.
+- Cósmico: el escudo galáctico.
+- Básica: sin imágenes.
+
+Cada titular tiene título, subtítulo y un **campo adicional** opcional, que sale debajo separado por una línea. También puedes elegir el tamaño de letra, poner o quitar el escudo pequeño y poner a Txuri.
+
+En la compilación también puedes activar:
+- **Titulares de bloque**: ATAQUE, DEFENSA, BALÓN PARADO, ACCIONES VARIAS… Salen al empezar cada grupo de la botonera y el texto se puede cambiar.
+- **Carátula final «FIN»**, con Txuri celebrando.
+
+**Textos explicativos**: el botón **+ Texto explicativo** pone un cuadro de nota (varias líneas) sobre el vídeo, en el punto del cabezal. Por ejemplo: «Fíjate en cómo el pívot fija al central».
 
 **Montaje a mano:**
 1. **+ Importar** los cortes exportados, o arrastra los archivos desde el Explorador.

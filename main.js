@@ -21,6 +21,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: '#0e1116',
     title: 'Videydan 1.0',
+    icon: path.join(__dirname, 'renderer', 'img', 'logo.png'),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {

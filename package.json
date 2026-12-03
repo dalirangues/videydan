@@ -77,7 +77,7 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Videydan 1.0",
       "uninstallDisplayName": "Videydan 1.0",
-      "artifactName": "Videydan-Setup-${version}.exe",
+      "artifactName": "Videydan-1.0-Windows.${ext}",
       "language": "3082",
       "installerLanguages": [
         "es_ES"
@@ -102,7 +102,7 @@
       "category": "public.app-category.video",
       "identity": "-",
       "hardenedRuntime": false,
-      "artifactName": "Videydan-${version}-mac.${ext}",
+      "artifactName": "Videydan-1.0-Mac.${ext}",
       "extraResources": [
         {
           "from": "bin/mac",
@@ -112,7 +112,7 @@
       "x64ArchFiles": "Contents/Resources/bin/*"
     },
     "dmg": {
-      "title": "Videydan ${version}"
+      "title": "Videydan 1.0"
     }
   }
 }

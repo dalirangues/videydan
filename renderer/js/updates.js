@@ -7,8 +7,8 @@ const Updates = {
   async init() {
     this.version = await window.api.appVersion();
     const vb = $('#btnVersion');
-    vb.textContent = `v${this.version} ⟳`;
-    vb.title = `Versión instalada: ${this.version}. Pulsa para buscar actualizaciones.`;
+    vb.textContent = `Videydan 1.0 ⟳`;
+    vb.title = `Pulsa para buscar actualizaciones (compilación ${this.version}).`;
     vb.onclick = () => (this.info ? this.offer() : this.check());
     $('#btnUpdate').onclick = () => this.offer();
     window.api.onUpdate((d) => this.onStatus(d));
@@ -28,7 +28,7 @@ const Updates = {
   resetVersionBtn() {
     const vb = $('#btnVersion');
     vb.classList.remove('checking');
-    vb.textContent = `v${this.version} ⟳`;
+    vb.textContent = `Videydan 1.0 ⟳`;
   },
 
   onStatus(d) {
@@ -37,12 +37,12 @@ const Updates = {
     if (d.state === 'available') {
       this.info = d;
       const b = $('#btnUpdate');
-      b.textContent = `⬆ Actualizar a ${d.version}`;
+      b.textContent = '⬆ Actualizar';
       b.classList.remove('hidden');
       if (manual) this.offer();
-      else toast(`Hay una versión nueva de Videydan (${d.version})`, { label: 'Ver', fn: () => this.offer() }, 8000);
+      else toast('Hay una actualización de Videydan', { label: 'Ver', fn: () => this.offer() }, 8000);
     } else if (d.state === 'none') {
-      if (manual) toast(`✔ Ya tienes la última versión (${d.current})`);
+      if (manual) toast('✔ Ya tienes la última actualización de Videydan 1.0');
     } else if (d.state === 'dev') {
       if (manual) toast('Las actualizaciones solo funcionan en la versión instalada con el instalador.');
     } else if (d.state === 'downloading') {
@@ -62,13 +62,13 @@ const Updates = {
     const d = this.info;
     if (!d) return this.check();
     const body = el('div', {}, [
-      el('p', { html: `Hay una versión nueva de Videydan: <b>${esc(d.version)}</b>. Tú tienes la <b>${esc(d.current || this.version)}</b>.` }),
+      el('p', { html: 'Hay una <b>actualización</b> de Videydan 1.0 con mejoras y correcciones.' }),
       d.notes ? el('div', { class: 'notice', style: { whiteSpace: 'pre-wrap', maxHeight: '180px', overflow: 'auto' }, text: d.notes }) : null,
       el('p', { class: 'muted small', text: d.manual
         ? 'Se abrirá la página de descarga: baja el archivo para Mac (.dmg), ábrelo y arrastra Videydan a Aplicaciones (sustituyendo el anterior). Tus análisis y botoneras se conservan.'
         : 'Se descarga la actualización y, al terminar, Videydan se reinicia ya actualizado. Tus análisis y botoneras se conservan.' }),
     ]);
-    openModal('Nueva versión disponible', body, [
+    openModal('Actualización disponible', body, [
       { label: 'Más tarde', onClick: () => closeModal() },
       { label: d.manual ? 'Ir a la página de descarga' : 'Descargar e instalar', cls: 'accent', onClick: async () => {
         closeModal();
@@ -79,7 +79,7 @@ const Updates = {
   },
 
   ready(version) {
-    openModal('Actualización lista', el('p', { text: `La versión ${version} está descargada. Videydan se cerrará y se volverá a abrir ya actualizado.` }), [
+    openModal('Actualización lista', el('p', { text: 'La actualización está descargada. Videydan se cerrará y se volverá a abrir ya actualizado.' }), [
       { label: 'Al cerrar Videydan', onClick: () => { closeModal(); toast('Se instalará cuando cierres Videydan'); } },
       { label: 'Reiniciar ahora', cls: 'accent', onClick: async () => {
         closeModal();

@@ -68,6 +68,7 @@ const Montage = {
     $('#mExport').onclick = () => this.export();
     $('#mAddTitle').onclick = () => this.addTitle();
     $('#mAddText').onclick = () => this.addText();
+    $('#mAddNote').onclick = () => this.addText({ style: 'nota', text: 'Escribe aquí la explicación', pos: 'top-left', dur: 5, size: 1, accent: '#facc15', fg: '#111827', bg: '#ffffff' });
     $('#mAuto').onclick = () => this.autoCompile();
     $('#mSplit').onclick = () => this.split();
     $('#mDup').onclick = () => this.duplicate();
@@ -191,19 +192,32 @@ const Montage = {
     if (o.order === 'time') list.sort((a, c) => a.start - c.start);
     if (o.order === 'cat') list.sort((a, c) => catIdx(a) - catIdx(c) || a.start - c.start);
     const st = this.textStyle();
-    const card = (text, sub, accent) => ({ id: uid(), type: 'title', text, sub, dur: 3, bg: st.bg || '#0f2747', fg: '#ffffff', accent: accent || '#2f8cff', align: 'center', fadeIn: true, fadeOut: true });
+    const tpl = o.template || this.m.cardTemplate || 'salburua';
+    this.m.cardTemplate = tpl;
+    const card = (text, sub, accent) => ({ id: uid(), type: 'title', text, sub, extra: '', template: tpl, dur: 3, bg: st.bg || '#0f2747', fg: '#ffffff', accent: accent || (tpl === 'basica' ? '#2f8cff' : '#a3e635'), align: 'center', fadeIn: true, fadeOut: true });
     if (o.cover) {
       const H = App.p.teams.home.name, A = App.p.meta.rival || App.p.teams.away.name;
       const title = (o.coverTitle || '').trim() || `${H} vs ${A}`;
       const sub = o.coverSub != null ? o.coverSub.trim() : [App.p.meta.competicion, App.p.meta.fecha].filter(Boolean).join(' · ');
-      this.m.track.push({ ...card(title, sub, App.p.teams.home.color), dur: 4 });
+      this.m.track.push({ ...card(title, sub), extra: (o.coverExtra || '').trim(), dur: 4, cover: true });
     }
+    // Titulares de bloque (ATAQUE, DEFENSA…) al cambiar de grupo de la botonera
+    const blockNames = { ...defaultBlockNames(), ...(this.m.blockNames || {}), ...(o.blockNames || {}) };
+    if (o.blockNames) this.m.blockNames = { ...(this.m.blockNames || {}), ...o.blockNames };
+    let lastGroup = null;
     // Pausa al cambiar de botón: pantalla con el nombre del botón sobre su color
     const pause = o.pause != null ? Number(o.pause) : (o.groupTitles ? 3 : 0);
     let lastCat = null;
     list.forEach((e, i) => {
       const c = catById(e.cat) || { name: '', color: '#2f8cff' };
       const title = labelOf(e);
+      const grp = c.group || 'Otras';
+      if (o.blocks && grp !== lastGroup) {
+        const txt = (blockNames[grp] || grp.toUpperCase()).trim();
+        if (txt) this.m.track.push({ ...card(txt, ''), dur: 3, block: grp });
+        lastCat = null; // tras un bloque, siempre se muestra la pausa del botón
+      }
+      lastGroup = grp;
       if (pause > 0 && e.cat !== lastCat) {
         let n = 0;
         for (let j = i; j < list.length && list[j].cat === e.cat; j++) n++;
@@ -222,6 +236,11 @@ const Montage = {
         this.m.texts.push({ id: uid(), type: 'text', text, sub, clip: clip.id, offset: 0, dur: Math.min(o.rotDur, this.dur(clip)), ...st, accent: c.color });
       }
     });
+    // Carátula final «FIN»
+    if (o.fin) {
+      const club = App.p.teams.home.name || 'Salburua';
+      this.m.track.push({ ...card((o.finText || 'FIN').trim() || 'FIN', o.finSub != null ? o.finSub.trim() : `${club} Futsal`), dur: 4, mascot: o.finMascot !== false, fin: true });
+    }
     this.render();
     this.seek(0);
     toast(`${list.length} secuencia(s) en el montaje. Arrastra para reordenar; los rótulos van pegados a su vídeo.`, null, 6000);
@@ -239,6 +258,7 @@ const Montage = {
     ]);
     if (marked.length) src.value = 'marked';
     const order = el('select', {}, [el('option', { value: 'time', text: 'Por minuto del partido' }), el('option', { value: 'cat', text: 'Agrupadas por botón (orden de la botonera)' })]);
+    order.value = 'cat';
     const rot = el('select', {}, [
       el('option', { value: 'cat-title', text: 'Nombre del botón + tu titular debajo' }),
       el('option', { value: 'title', text: 'Solo tu titular' }),
@@ -259,25 +279,51 @@ const Montage = {
     const videoName = String(App.p.video || '').split(/[\\/]/).pop().replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
     const coverTitle = el('input', { type: 'text', value: videoName || App.p.name || '', placeholder: 'Título de la portada' });
     const coverSub = el('input', { type: 'text', value: [App.p.meta.competicion, App.p.meta.fecha].filter(Boolean).join(' · '), placeholder: 'Segunda línea (opcional): competición, fecha, «Scouting»…' });
+    const coverExtra = el('input', { type: 'text', value: '', placeholder: 'Campo adicional (opcional): sale debajo de una línea. P. ej. «Jornada 8 · Análisis defensivo»' });
+    // Plantilla de las portadas (portada, bloques y FIN)
+    const tplSel = { value: this.m.cardTemplate || 'salburua' };
+    let drawPrevRef = () => {};
+    const tplPick = templatePicker(tplSel.value, (v) => { tplSel.value = v; drawPrevRef(); });
     // Vista previa de la portada (se actualiza al escribir)
     const prev = el('canvas', { width: 640, height: 360, class: 'cover-preview', title: 'Así se verá la portada del vídeo' });
     const st0 = this.textStyle();
     const drawPrev = () => {
       const H = App.p.teams.home.name, A = App.p.meta.rival || App.p.teams.away.name;
-      drawTitleCard(prev.getContext('2d'), 640, 360, { text: coverTitle.value.trim() || `${H} vs ${A}`, sub: coverSub.value.trim(), bg: st0.bg || '#0f2747', fg: '#ffffff', accent: App.p.teams.home.color || '#2f8cff', align: 'center' });
+      drawTitleCard(prev.getContext('2d'), 640, 360, { text: coverTitle.value.trim() || `${H} vs ${A}`, sub: coverSub.value.trim(), extra: coverExtra.value, template: tplSel.value, bg: st0.bg || '#0f2747', fg: '#ffffff', accent: tplSel.value === 'basica' ? '#2f8cff' : '#a3e635', align: 'center' });
     };
-    coverTitle.addEventListener('input', drawPrev);
-    coverSub.addEventListener('input', drawPrev);
+    for (const i of [coverTitle, coverSub, coverExtra]) i.addEventListener('input', drawPrev);
+    drawPrevRef = drawPrev;
     setTimeout(drawPrev, 0);
-    const coverBox = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' } }, [coverTitle, coverSub, prev]);
-    cover.addEventListener('change', () => { coverBox.style.opacity = cover.checked ? '1' : '.4'; coverTitle.disabled = coverSub.disabled = !cover.checked; });
+    setTimeout(drawPrev, 400); // cuando terminan de cargar las imágenes
+    const coverBox = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' } }, [coverTitle, coverSub, coverExtra, prev]);
+    cover.addEventListener('change', () => { coverBox.style.opacity = cover.checked ? '1' : '.4'; coverTitle.disabled = coverSub.disabled = coverExtra.disabled = !cover.checked; });
+    // Titulares de bloque: ATAQUE, DEFENSA, BALÓN PARADO… (editables)
+    const blocks = el('input', { type: 'checkbox' });
+    blocks.checked = true;
+    const names = { ...defaultBlockNames(), ...(this.m.blockNames || {}) };
+    const nameInputs = {};
+    const blockList = el('div', { class: 'block-names' }, Object.keys(names).map((g) => {
+      nameInputs[g] = el('input', { type: 'text', value: names[g], placeholder: g.toUpperCase() });
+      return el('label', { class: 'inline' }, [el('span', { class: 'muted small', text: g, style: { minWidth: '92px' } }), nameInputs[g]]);
+    }));
+    blocks.addEventListener('change', () => { blockList.style.opacity = blocks.checked ? '1' : '.4'; });
+    // Carátula final
+    const fin = el('input', { type: 'checkbox' });
+    fin.checked = true;
+    const finText = el('input', { type: 'text', value: 'FIN', style: { width: '120px' } });
+    const finMascot = el('input', { type: 'checkbox' });
+    finMascot.checked = true;
     const mode = el('select', {}, [el('option', { value: 'replace', text: 'Sustituir el montaje actual' }), el('option', { value: 'append', text: 'Añadir al final del montaje actual' })]);
     if (!this.m.track.length) mode.value = 'replace';
     const form = el('div', { class: 'form' }, [
+      el('label', { text: '¿Qué plantilla quieres?' }), tplPick,
       el('label', { text: 'Secuencias' }), src,
       el('label', { text: 'Orden' }), order,
-      el('label', { text: 'Pausa al cambiar de botón' }), el('div', {}, [pause, el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Pantalla con el nombre del botón (sobre su color) cada vez que cambia el tipo de jugada, para que se note el cambio.' })]),
       el('label', { text: 'Portada' }), el('div', {}, [el('label', { class: 'inline' }, [cover, 'Poner una portada al principio']), coverBox]),
+      el('label', { text: 'Titulares de bloque' }), el('div', {}, [el('label', { class: 'inline' }, [blocks, 'Pantalla al empezar cada bloque de la botonera (puedes cambiar el texto)']), blockList,
+        el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Consejo: con «Agrupadas por botón» cada bloque sale una sola vez.' })]),
+      el('label', { text: 'Pausa al cambiar de botón' }), el('div', {}, [pause, el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Pantalla con el nombre del botón (sobre su color) cada vez que cambia el tipo de jugada, para que se note el cambio.' })]),
+      el('label', { text: 'Carátula final' }), el('div', { class: 'inline' }, [fin, 'Al final, con el texto', finText, finMascot, 'con Txuri']),
       el('label', { text: 'Rótulos' }), rot,
       el('label', { text: 'Duración rótulo (s)' }), rotDur,
       el('label', { text: 'Montaje actual' }), mode,
@@ -300,10 +346,12 @@ const Montage = {
         await this.addSequences(evs, {
           order: src.value.startsWith('pl:') && order.value === 'time' ? 'keep' : order.value,
           rotulo: rot.value, rotDur: clamp(Number(rotDur.value) || 4, 1, 30),
-          pause: Number(pause.value), cover: cover.checked, coverTitle: coverTitle.value, coverSub: coverSub.value, replace: mode.value === 'replace',
+          pause: Number(pause.value), cover: cover.checked, coverTitle: coverTitle.value, coverSub: coverSub.value, coverExtra: coverExtra.value,
+          template: tplSel.value, blocks: blocks.checked, blockNames: Object.fromEntries(Object.entries(nameInputs).map(([g, i]) => [g, i.value])),
+          fin: fin.checked, finText: finText.value, finMascot: finMascot.checked, replace: mode.value === 'replace',
         });
       } },
-    ], { width: '640px' });
+    ], { width: '780px' });
   },
 
   metaFromVideo(p) {
@@ -374,9 +422,20 @@ const Montage = {
     this.seek(this.t);
   },
 
+  // Antes de añadir un titular, pregunta qué plantilla usar (con miniaturas)
   addTitle() {
+    const pick = templatePicker(this.m.cardTemplate || 'salburua', (v) => { closeModal(); this.insertTitle(v); });
+    pick.classList.add('big');
+    openModal('¿Qué plantilla quieres para el titular?', el('div', {}, [
+      el('p', { class: 'muted small', text: 'Pulsa una para añadir el titular. Luego puedes cambiar el texto, el campo adicional y la plantilla en Propiedades.' }),
+      pick,
+    ]), [{ label: 'Cancelar', onClick: () => closeModal() }], { width: '700px' });
+  },
+
+  insertTitle(tpl) {
     commit();
-    const it = { id: uid(), type: 'title', text: 'TITULAR', sub: '', dur: 4, bg: '#0f2747', fg: '#ffffff', accent: '#2f8cff', align: 'center', fadeIn: true, fadeOut: true };
+    this.m.cardTemplate = tpl;
+    const it = { id: uid(), type: 'title', text: 'TITULAR', sub: '', extra: '', template: tpl, dur: 4, bg: '#0f2747', fg: '#ffffff', accent: tpl === 'basica' ? '#2f8cff' : '#a3e635', align: 'center', fadeIn: true, fadeOut: true };
     const r = this.itemAt(this.t);
     let idx = this.m.track.length;
     if (r) idx = this.m.track.indexOf(r.it) + (this.t > r.start + this.dur(r.it) / 2 ? 1 : 0);
@@ -386,12 +445,12 @@ const Montage = {
     this.seek(this.starts()[idx].start);
   },
 
-  addText() {
+  addText(extra) {
     commit();
     const r = this.itemAt(this.t);
-    const o = { id: uid(), type: 'text', text: 'Rótulo', sub: '', start: this.t, dur: 4, ...this.textStyle() };
+    const o = { id: uid(), type: 'text', text: 'Rótulo', sub: '', start: this.t, dur: 4, ...this.textStyle(), ...(extra || {}) };
     // Si el cabezal está sobre un clip, el rótulo se pega a ese clip
-    if (r && r.it.type === 'clip' && this.t >= r.start && this.t < r.start + this.dur(r.it)) { o.clip = r.it.id; o.offset = this.t - r.start; o.dur = Math.min(4, this.dur(r.it) - o.offset); }
+    if (r && r.it.type === 'clip' && this.t >= r.start && this.t < r.start + this.dur(r.it)) { o.clip = r.it.id; o.offset = this.t - r.start; o.dur = Math.min(o.dur || 4, this.dur(r.it) - o.offset); }
     this.m.texts.push(o);
     this.sel = o.id;
     this.render();
@@ -625,16 +684,39 @@ const Montage = {
         el('p', { class: 'hint', text: 'También puedes recortar arrastrando los bordes del clip en la línea de tiempo.' }));
     } else if (s.type === 'title') {
       form = el('div', { class: 'form' }, [
+        el('label', { text: 'Plantilla' }), (() => {
+          const p = templatePicker(s.template || 'basica', (v) => { if (!committed) { commit(); committed = true; } s.template = v; this.renderTimeline(); this.draw(); }, { text: (s.text || '').slice(0, 18), sub: s.sub });
+          p.classList.add('big');
+          return p;
+        })(),
         el('label', { text: 'Titular' }), text('text', true),
         el('label', { text: 'Subtítulo' }), text('sub'),
+        el('label', { text: 'Campo adicional' }), (() => { const x = text('extra', true); x.placeholder = 'Opcional: sale debajo, separado por una línea'; return x; })(),
+        el('label', { text: 'Tamaño letra' }), (() => {
+          const lbl = el('span', { class: 'muted small', text: Math.round((s.size || 1) * 100) + '%' });
+          const r = el('input', { type: 'range', min: '0.6', max: '1.8', step: '0.05', value: s.size || 1, style: { flex: '1' } });
+          r.addEventListener('input', ch(() => { s.size = Number(r.value); lbl.textContent = Math.round(s.size * 100) + '%'; }));
+          return el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, [r, lbl]);
+        })(),
         el('label', { text: 'Duración (s)' }), num('dur', 0.5, 120),
-        el('label', { text: 'Fondo' }), color('bg'),
-        el('label', { text: 'Texto' }), color('fg'),
-        el('label', { text: 'Acento' }), color('accent'),
+        el('label', { text: 'Extras' }), el('div', {}, [
+          (() => { const x = el('input', { type: 'checkbox' }); x.checked = s.crest !== false; x.addEventListener('change', ch(() => { s.crest = x.checked; })); return el('label', { class: 'inline' }, [x, 'Escudo arriba']); })(), ' ',
+          check('mascot', 'Txuri'),
+        ]),
+        el('label', { text: 'Color acento' }), color('accent'),
+        el('label', { text: 'Color texto' }), color('fg'),
+        el('label', { text: 'Fondo (Básica)' }), color('bg'),
         el('label', { text: 'Alineación' }), sel('align', [['center', 'Centrado'], ['left', 'Izquierda']]),
         el('label', { text: 'Fundidos' }), el('div', {}, [check('fadeIn', 'Entrada'), ' ', check('fadeOut', 'Salida')]),
       ]);
-      box.append(el('h4', { text: 'Titular (pantalla completa)', style: { margin: '0 0 10px' } }), form);
+      box.append(el('h4', { text: s.fin ? 'Carátula final' : s.block ? `Titular de bloque (${s.block})` : s.sep ? 'Pausa entre botones' : s.cover ? 'Portada' : 'Titular (pantalla completa)', style: { margin: '0 0 10px' } }), form,
+        el('button', { class: 'wide', style: { marginTop: '12px' }, text: '✓ Usar esta plantilla en todos los titulares', onclick: () => {
+          commit();
+          for (const t of this.m.track) if (t.type === 'title') t.template = s.template;
+          this.m.cardTemplate = s.template;
+          this.render(); this.draw();
+          toast('Plantilla aplicada a todos los titulares');
+        } }));
     } else {
       if (!s.style) s.style = 'banda';
       if (!s.size) s.size = 1;
@@ -651,11 +733,11 @@ const Montage = {
           commit(); s.clip = r.it.id; s.offset = st - r.start; this.render();
         } })]);
       form = el('div', { class: 'form' }, [
-        el('label', { text: 'Texto' }), text('text'),
+        el('label', { text: 'Texto' }), text('text', s.style === 'nota'),
         el('label', { text: 'Segunda línea' }), text('sub'),
-        el('label', { text: 'Estilo' }), sel('style', [['banda', 'Banda con color (clásico)'], ['caja', 'Caja con borde'], ['pildora', 'Píldora de color'], ['texto', 'Solo texto con sombra']]),
+        el('label', { text: 'Estilo' }), sel('style', [['banda', 'Banda con color (clásico)'], ['caja', 'Caja con borde'], ['pildora', 'Píldora de color'], ['texto', 'Solo texto con sombra'], ['nota', 'Nota explicativa (cuadro blanco, varias líneas)']]),
         el('label', { text: 'Tamaño letra' }), el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, [size, sizeLbl]),
-        el('label', { text: 'Posición' }), sel('pos', [['bottom-left', 'Abajo izquierda'], ['bottom-center', 'Abajo centro'], ['bottom-right', 'Abajo derecha'], ['top-left', 'Arriba izquierda'], ['top-center', 'Arriba centro'], ['top-right', 'Arriba derecha'], ['center', 'Centro']]),
+        el('label', { text: 'Posición' }), sel('pos', [['bottom-left', 'Abajo izquierda'], ['bottom-center', 'Abajo centro'], ['bottom-right', 'Abajo derecha'], ['top-left', 'Arriba izquierda'], ['top-center', 'Arriba centro'], ['top-right', 'Arriba derecha'], ['middle-left', 'Centro izquierda'], ['middle-right', 'Centro derecha'], ['center', 'Centro']]),
         el('label', { text: 'Color acento' }), color('accent'),
         el('label', { text: 'Color fondo' }), color('bg'),
         el('label', { text: 'Color texto' }), color('fg'),
@@ -839,38 +921,189 @@ function wrapLines(ctx, text, maxW) {
   return out;
 }
 
-function drawTitleCard(ctx, W, H, it) {
+// Galería visual de plantillas: miniaturas clicables. onPick(valor) al elegir.
+function templatePicker(current, onPick, sample) {
+  const box = el('div', { class: 'tpl-picker' });
+  const draw = () => {
+    box.innerHTML = '';
+    for (const [v, label] of CARD_TEMPLATES) {
+      const c = el('canvas', { width: 320, height: 180 });
+      drawTitleCard(c.getContext('2d'), 320, 180, { text: (sample && sample.text) || 'Titular', sub: (sample && sample.sub) || 'Salburua Futsal', template: v, bg: '#0f2747', fg: '#ffffff', accent: v === 'basica' ? '#2f8cff' : '#a3e635', align: 'center' });
+      const card = el('button', { class: 'tpl-card' + (v === current ? ' on' : ''), title: label, onclick: () => { current = v; draw(); onPick(v); } }, [c, el('span', { text: label.split(' · ')[0] })]);
+      box.append(card);
+    }
+  };
+  draw();
+  setTimeout(draw, 400); // repintar cuando terminan de cargar las imágenes
+  box.redraw = draw;
+  return box;
+}
+
+// Nombres por defecto de los titulares de bloque, según el grupo de la botonera
+function defaultBlockNames() {
+  const map = { ataque: 'ATAQUE', defensa: 'DEFENSA', 'balón parado': 'BALÓN PARADO', 'balon parado': 'BALÓN PARADO', acciones: 'ACCIONES VARIAS', transiciones: 'TRANSICIONES', porteros: 'PORTEROS' };
+  const out = {};
+  for (const c of (App.p.categories || [])) {
+    const g = c.group || 'Otras';
+    if (!(g in out)) out[g] = map[g.toLowerCase()] || g.toUpperCase();
+  }
+  return out;
+}
+
+// ---------- Plantillas de portada (imágenes de la web del club) ----------
+const CARD_TEMPLATES = [
+  ['salburua', 'Salburua · verdes con el escudo'],
+  ['estadio', 'Estadio · foto de la pista con el escudo'],
+  ['cosmico', 'Cósmico · escudo galáctico'],
+  ['basica', 'Básica · sin imágenes'],
+];
+const CARD_IMG = {};
+function cardImg(name) {
+  if (!CARD_IMG[name]) {
+    const im = new Image();
+    im.onload = () => { try { if (Montage.visible) Montage.draw(); } catch { /* nada */ } };
+    im.src = 'img/' + name;
+    CARD_IMG[name] = im;
+  }
+  const im = CARD_IMG[name];
+  return im.complete && im.naturalWidth ? im : null;
+}
+['escudo.png', 'fondo-estadio.jpg', 'fondo-cosmico.jpg', 'txuri-celebra.webp'].forEach(cardImg);
+
+// Dibuja una imagen cubriendo el área (como «cover»), con desenfoque y transparencia
+function drawCover(ctx, im, W, H, blur, alpha) {
+  const s = Math.max(W / im.naturalWidth, H / im.naturalHeight);
+  const w = im.naturalWidth * s, h = im.naturalHeight * s;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (blur) ctx.filter = `blur(${blur}px)`;
+  ctx.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
+  ctx.restore();
+}
+
+function drawCardBackground(ctx, W, H, it) {
+  const tpl = it.template || 'basica';
+  if (tpl === 'basica') {
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, it.bg);
+    g.addColorStop(1, shade(it.bg, -0.45));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = it.accent;
+    ctx.globalAlpha = 0.18;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.62, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(W * 0.42, H);
+    ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1;
+    return;
+  }
+  // Base: verdes del club (o el color del botón en las pausas entre botones)
+  const base = it.sep ? [it.bg, shade(it.bg, -0.5), shade(it.bg, -0.75)] : ['#14532d', '#0b3d1f', '#03170b'];
   const g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, it.bg);
-  g.addColorStop(1, shade(it.bg, -0.45));
+  g.addColorStop(0, base[0]); g.addColorStop(0.55, base[1]); g.addColorStop(1, base[2]);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = it.accent;
-  ctx.globalAlpha = 0.18;
-  ctx.beginPath();
-  ctx.moveTo(W * 0.62, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(W * 0.42, H);
-  ctx.closePath(); ctx.fill();
-  ctx.globalAlpha = 1;
+  const escudo = cardImg('escudo.png');
+  if (tpl === 'estadio' && cardImg('fondo-estadio.jpg')) {
+    drawCover(ctx, cardImg('fondo-estadio.jpg'), W, H, H * 0.012, 0.75);
+    ctx.fillStyle = it.sep ? hexToRgba(it.bg, 0.55) : 'rgba(6,50,24,.55)';
+    ctx.fillRect(0, 0, W, H);
+  } else if (tpl === 'cosmico' && cardImg('fondo-cosmico.jpg')) {
+    drawCover(ctx, cardImg('fondo-cosmico.jpg'), W, H, H * 0.008, 0.8);
+    ctx.fillStyle = it.sep ? hexToRgba(it.bg, 0.5) : 'rgba(2,24,12,.5)';
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    // Salburua: franjas diagonales en distintas intensidades de verde + escudo grande difuminado
+    const bands = it.sep ? [[0.18, '#ffffff'], [0.1, '#ffffff'], [0.06, '#000000']] : [[0.22, '#22c55e'], [0.16, '#4ade80'], [0.12, '#16a34a']];
+    bands.forEach(([a, col], i) => {
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = col;
+      const x0 = W * (0.5 + i * 0.13);
+      ctx.beginPath();
+      ctx.moveTo(x0, 0); ctx.lineTo(x0 + W * 0.09, 0); ctx.lineTo(x0 - W * 0.25, H); ctx.lineTo(x0 - W * 0.34, H);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    });
+    if (escudo) {
+      const d = H * 1.15;
+      ctx.save();
+      ctx.globalAlpha = it.sep ? 0.13 : 0.2;
+      ctx.filter = `blur(${Math.round(H * 0.012)}px)`;
+      ctx.drawImage(escudo, W * 0.72 - d / 2, H * 0.5 - d / 2, d, d);
+      ctx.restore();
+    }
+  }
+  // Viñeta para que el texto se lea siempre
+  const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.2, W / 2, H / 2, W * 0.7);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, W, H);
+  // Escudo pequeño nítido arriba (portada, bloques y FIN)
+  if (escudo && !it.sep && it.crest !== false) {
+    const d = H * 0.17;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = H * 0.03;
+    const cx = it.align === 'left' ? W * 0.08 + d / 2 : (it.mascot ? W * 0.4 : W / 2);
+    ctx.drawImage(escudo, cx - d / 2, H * 0.09, d, d);
+    ctx.restore();
+  }
+  // Txuri celebrando en la carátula de FIN
+  if (it.mascot && cardImg('txuri-celebra.webp')) {
+    const im = cardImg('txuri-celebra.webp');
+    const h = H * 0.78, w = h * im.naturalWidth / im.naturalHeight;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = H * 0.03;
+    ctx.drawImage(im, W * 0.97 - w, H - h, w, h);
+    ctx.restore();
+  }
+}
+
+function drawTitleCard(ctx, W, H, it) {
+  drawCardBackground(ctx, W, H, it);
   const left = it.align === 'left';
   const x = left ? W * 0.08 : W / 2;
   ctx.textAlign = left ? 'left' : 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = it.fg;
-  const size = Math.round(H * 0.095);
-  ctx.font = `900 ${size}px "Segoe UI", sans-serif`;
-  const lines = wrapLines(ctx, it.text, W * 0.84);
-  const subSize = Math.round(H * 0.045);
+  const big = (it.template && it.template !== 'basica') ? 1.1 : 1;
+  const size = Math.round(H * 0.095 * big * (Number(it.size) || 1));
+  ctx.font = `900 ${size}px "Segoe UI Black", "Segoe UI", sans-serif`;
+  const lines = wrapLines(ctx, it.text, it.mascot ? W * 0.6 : W * 0.84);
+  const subSize = Math.round(H * 0.045 * (Number(it.size) || 1));
   const block = lines.length * size * 1.1 + (it.sub ? subSize * 1.8 : 0);
-  let y = H / 2 - block / 2 + size * 0.55;
-  for (const l of lines) { ctx.fillText(l, x, y); y += size * 1.1; }
+  let y = H / 2 - block / 2 + size * 0.55 + ((it.template && it.template !== 'basica' && !it.sep && it.crest !== false) ? H * 0.06 : 0);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = H * 0.02;
+  for (const l of lines) { ctx.fillText(l, it.mascot && !left ? W * 0.4 : x, y); y += size * 1.1; }
+  ctx.restore();
+  const tx = it.mascot && !left ? W * 0.4 : x;
   const barW = W * 0.12;
   ctx.fillStyle = it.accent;
-  ctx.fillRect(left ? x : x - barW / 2, y - size * 0.35, barW, Math.max(3, H * 0.008));
+  ctx.fillRect(left ? tx : tx - barW / 2, y - size * 0.35, barW, Math.max(3, H * 0.008));
+  let yy = y;
   if (it.sub) {
     ctx.fillStyle = it.fg;
-    ctx.globalAlpha = 0.8;
+    ctx.globalAlpha = 0.85;
     ctx.font = `600 ${subSize}px "Segoe UI", sans-serif`;
-    ctx.fillText(it.sub, x, y + subSize * 0.7);
+    ctx.fillText(it.sub, tx, yy + subSize * 0.7);
+    ctx.globalAlpha = 1;
+    yy += subSize * 1.6;
+  }
+  // Campo adicional, separado por una línea horizontal
+  if (it.extra && String(it.extra).trim()) {
+    const lineW = W * 0.34;
+    const ly = yy + subSize * 0.55;
+    ctx.save();
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = it.fg;
+    ctx.fillRect(left ? tx : tx - lineW / 2, ly, lineW, Math.max(1.5, H * 0.003));
+    ctx.restore();
+    const exSize = Math.round(subSize * 0.85);
+    ctx.fillStyle = it.fg;
+    ctx.globalAlpha = 0.8;
+    ctx.font = `500 ${exSize}px "Segoe UI", sans-serif`;
+    wrapLines(ctx, String(it.extra), W * 0.7).slice(0, 3).forEach((l, i) => ctx.fillText(l, tx, ly + exSize * (1.25 + i * 1.25)));
     ctx.globalAlpha = 1;
   }
 }
@@ -887,7 +1120,59 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// Posición de una caja de ancho bw y alto bh según o.pos
+function boxPos(W, H, bw, bh, pos) {
+  const m = H * 0.06;
+  let x = m, y = H - bh - m;
+  pos = pos || 'bottom-left';
+  if (/center/.test(pos)) x = (W - bw) / 2;
+  if (/right/.test(pos)) x = W - bw - m;
+  if (/^top/.test(pos)) y = m;
+  if (/^middle/.test(pos) || pos === 'center') y = (H - bh) / 2;
+  return { x, y };
+}
+
+// Texto explicativo: cuadro de nota con varias líneas
+function drawNote(ctx, W, H, o) {
+  const k = clamp(Number(o.size) || 1, 0.4, 3);
+  const fs = Math.round(H * 0.04 * k), sfs = Math.round(fs * 0.8);
+  const maxW = W * 0.42;
+  ctx.font = `600 ${fs}px "Segoe UI", sans-serif`;
+  const lines = wrapLines(ctx, o.text || '', maxW);
+  let wMax = Math.max(...lines.map((l) => ctx.measureText(l).width), 10);
+  ctx.font = `500 ${sfs}px "Segoe UI", sans-serif`;
+  const subs = o.sub ? wrapLines(ctx, o.sub, maxW) : [];
+  if (subs.length) wMax = Math.max(wMax, ...subs.map((l) => ctx.measureText(l).width));
+  const pad = H * 0.025 * k, bar = H * 0.01 * k;
+  const bw = wMax + pad * 2 + bar;
+  const bh = lines.length * fs * 1.3 + (subs.length ? subs.length * sfs * 1.3 + fs * 0.3 : 0) + pad * 1.6;
+  const { x, y } = boxPos(W, H, bw, bh, o.pos || 'top-left');
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = H * 0.025;
+  roundRect(ctx, x, y, bw, bh, H * 0.014 * k);
+  ctx.fillStyle = hexToRgba(o.bg || '#ffffff', 0.95);
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = o.accent || '#facc15';
+  roundRect(ctx, x, y, bar, bh, Math.min(bar / 2, H * 0.006));
+  ctx.fill();
+  ctx.fillStyle = o.fg || '#111827';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  let ty = y + pad * 0.8;
+  ctx.font = `600 ${fs}px "Segoe UI", sans-serif`;
+  for (const l of lines) { ctx.fillText(l, x + bar + pad, ty); ty += fs * 1.3; }
+  if (subs.length) {
+    ty += fs * 0.3;
+    ctx.globalAlpha = 0.75;
+    ctx.font = `500 ${sfs}px "Segoe UI", sans-serif`;
+    for (const l of subs) { ctx.fillText(l, x + bar + pad, ty); ty += sfs * 1.3; }
+    ctx.globalAlpha = 1;
+  }
+}
+
 function drawLowerThird(ctx, W, H, o) {
+  if (o.style === 'nota') return drawNote(ctx, W, H, o);
   const k = clamp(Number(o.size) || 1, 0.4, 3);
   const style = o.style || 'banda';
   const accent = o.accent || '#2f8cff', bg = o.bg || '#0f2747', fg = o.fg || '#ffffff';
@@ -900,13 +1185,7 @@ function drawLowerThird(ctx, W, H, o) {
   const bar = style === 'banda' ? H * 0.014 * k : 0;
   const bw = Math.min(W * 0.94, Math.max(w1, w2) + padX * 2 + bar);
   const bh = size * 1.15 + (o.sub ? sub * 1.35 : 0) + padY * 2;
-  const m = H * 0.06;
-  const pos = o.pos || 'bottom-left';
-  let x = m, y = H - bh - m;
-  if (/center/.test(pos)) x = (W - bw) / 2;
-  if (/right/.test(pos)) x = W - bw - m;
-  if (/^top/.test(pos)) y = m;
-  if (pos === 'center') y = (H - bh) / 2;
+  const { x, y } = boxPos(W, H, bw, bh, o.pos || 'bottom-left');
 
   ctx.save();
   if (style === 'banda') {

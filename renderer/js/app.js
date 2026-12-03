@@ -1238,7 +1238,7 @@ function showHelp() {
     ['Ctrl + Z / Ctrl + Y', 'Deshacer / rehacer'], ['Ctrl + S', 'Guardar'], ['Ctrl + O', 'Abrir análisis'], ['Ctrl + rueda', 'Zoom en la línea de tiempo'],
   ];
   const t = el('table', { class: 'st' }, rows.map(([k, d]) => el('tr', {}, [el('td', {}, el('kbd', { text: k })), el('td', { text: d, style: { textAlign: 'left' } })])));
-  const ver = el('p', { class: 'muted small', text: `Versión instalada: ${Updates.version || '—'}`, style: { marginTop: '12px' } });
+  const ver = el('p', { class: 'muted small', text: `Videydan 1.0 (compilación ${Updates.version || '—'})`, style: { marginTop: '12px' } });
   openModal(`${APP_NAME} · Atajos de teclado`, el('div', {}, [t, ver]), [
     { label: '⟳ Buscar actualizaciones', onClick: () => { closeModal(); Updates.check(); } },
     { label: 'Cerrar', cls: 'accent', onClick: closeModal },

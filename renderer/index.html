@@ -9,7 +9,7 @@
 <body>
   <!-- ===== Barra superior ===== -->
   <header id="topbar">
-    <div class="brand" title="Videydan 1.0"><span class="logo">V</span><span class="brand-name">VIDEYDAN <b>1.0</b></span></div>
+    <div class="brand" title="Videydan 1.0"><img class="logo-img" src="img/logo.png" alt=""><span class="brand-name">VIDEYDAN <b>1.0</b></span></div>
     <div class="file-actions">
       <button id="btnNew" title="Nuevo análisis">Nuevo</button>
       <button id="btnOpenProject" title="Abrir análisis (Ctrl+O)">Abrir</button>
@@ -54,10 +54,10 @@
         <canvas id="overlay"></canvas>
         <div id="emptyStage">
           <div class="empty-box">
+            <img class="hero-logo" src="img/logo.png" alt="">
             <div class="hero-title">VIDEYDAN <span>1.0</span></div>
             <div class="hero-sub">Análisis de vídeo · Fútbol sala</div>
-            <div class="empty-icon">▶</div>
-            <h2>Carga el vídeo del partido</h2>
+                        <h2>Carga el vídeo del partido</h2>
             <p>MP4, MOV, MKV, AVI… Si el formato no es compatible, el programa lo convierte.</p>
             <button id="btnEmptyOpen" class="accent big">Cargar vídeo</button>
             <button id="btnEmptyProject" class="big">Abrir análisis guardado</button>
@@ -245,6 +245,7 @@
       <div id="mPreview">
         <div id="mStage"><video id="mVideo" preload="auto"></video><canvas id="mCanvas"></canvas>
           <div id="mEmpty" class="m-empty">
+            <img class="hero-logo" src="img/logo.png" alt="">
             <div class="hero-title">VIDEYDAN <span>1.0</span></div>
             <div class="hero-sub">Montaje de vídeo</div>
             <p class="muted">Importa clips y arrástralos a la línea de tiempo.<br>Añade titulares y rótulos y exporta el vídeo final.</p>
@@ -272,6 +273,7 @@
         <span class="sep"></span>
         <button id="mAddTitle" title="Añadir un titular a pantalla completa en el punto actual">+ Titular</button>
         <button id="mAddText" title="Añadir un rótulo sobre el vídeo en el punto actual">+ Rótulo</button>
+        <button id="mAddNote" title="Añadir un texto explicativo (cuadro de nota) sobre el vídeo en el punto actual">+ Texto explicativo</button>
         <span class="sep"></span>
         <button id="mSplit" title="Cortar el clip en el cabezal (S)">✂ Cortar</button>
         <button id="mDup" title="Duplicar (Ctrl+D)">⧉ Duplicar</button>
