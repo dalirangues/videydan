@@ -303,7 +303,7 @@ const Montage = {
         this.m.texts.push({ id: uid(), type: 'text', text, sub, clip: clip.id, offset: 0, dur: Math.min(o.rotDur, this.dur(clip)), ...st, accent: c.color });
       }
     });
-    if (o.gap && o.gap !== 'none') this.applyGaps(o.gap, true);
+    if (o.gap && o.gap !== 'none') this.applyGaps(o.gap, true, o.gapDur);
     // Carátula final «FIN»
     if (o.fin) {
       const club = App.p.teams.home.name || 'Salburua';
@@ -342,11 +342,13 @@ const Montage = {
     ]);
     pause.value = '3';
     const gap = el('select', {}, [
-      el('option', { value: 'card', text: 'Cortinilla con el número de secuencia (1,5 s)' }),
-      el('option', { value: 'black', text: 'Fundido a negro (1 s)' }),
+      el('option', { value: 'blank', text: 'Minipausa en negro (vacío)' }),
+      el('option', { value: 'card', text: 'Cortinilla con el número de secuencia' }),
+      el('option', { value: 'black', text: 'Fundido a negro, sin pausa' }),
       el('option', { value: 'none', text: 'Seguidas, sin separación' }),
     ]);
-    gap.value = this.m.gap || 'card';
+    gap.value = this.m.gap || 'blank';
+    const gapDur = this.gapDurSelect();
     const speed = el('select', {}, [['1', 'Normal (1×)'], ['0.75', 'Un poco más lenta (0,75×)'], ['0.5', 'Cámara lenta (0,5×)']].map(([v, t]) => el('option', { value: v, text: t })));
     const withDraw = el('input', { type: 'checkbox' });
     withDraw.checked = true;
@@ -400,7 +402,7 @@ const Montage = {
       el('label', { text: 'Titulares de bloque' }), el('div', {}, [el('label', { class: 'inline' }, [blocks, 'Pantalla al empezar cada bloque de la botonera (puedes cambiar el texto)']), blockList,
         el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Consejo: con «Agrupadas por botón» cada bloque sale una sola vez.' })]),
       el('label', { text: 'Pausa al cambiar de botón' }), el('div', {}, [pause, el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Pantalla con el nombre del botón (sobre su color) cada vez que cambia el tipo de jugada, para que se note el cambio.' })]),
-      el('label', { text: 'Entre secuencias' }), el('div', {}, [gap, el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Para que se note cuándo acaba un vídeo y empieza otro.' })]),
+      el('label', { text: 'Entre secuencias' }), el('div', {}, [el('div', { style: { display: 'flex', gap: '6px' } }, [gap, gapDur]), el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Una pausa corta entre cada secuencia y la siguiente, para que se note cuándo acaba un vídeo y empieza otro.' })]),
       el('label', { text: 'Velocidad' }), el('div', {}, [speed, el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Luego puedes cambiarla en cada clip, o añadir una repetición a cámara lenta.' })]),
       el('label', { text: 'Dibujos' }), el('label', { class: 'inline' }, [withDraw, `Incluir los dibujos del análisis con su pausa (${App.p.annotations.length})`]),
       el('label', { text: 'Carátula final' }), el('div', { class: 'inline' }, [fin, 'Al final, con el texto', finText, finMascot, 'con Txuri']),
@@ -429,7 +431,7 @@ const Montage = {
           pause: Number(pause.value), cover: cover.checked, coverTitle: coverTitle.value, coverSub: coverSub.value, coverExtra: coverExtra.value,
           template: tplSel.value, blocks: blocks.checked, blockNames: Object.fromEntries(Object.entries(nameInputs).map(([g, i]) => [g, i.value])),
           fin: fin.checked, finText: finText.value, finMascot: finMascot.checked, replace: mode.value === 'replace',
-          gap: gap.value, speed: Number(speed.value), drawings: withDraw.checked,
+          gap: gap.value, gapDur: Number(gapDur.value), speed: Number(speed.value), drawings: withDraw.checked,
         });
       } },
     ], { width: '780px' });
@@ -622,7 +624,7 @@ const Montage = {
     tv.innerHTML = '';
     for (const { it, start } of this.starts()) {
       const d = this.dur(it);
-      const name = it.type === 'clip' ? (it.name || (this.binItem(it.src) || {}).name || 'Clip') : `T · ${it.text}`;
+      const name = it.type === 'clip' ? (it.name || (this.binItem(it.src) || {}).name || 'Clip') : it.blank ? '⏸ pausa' : `T · ${it.text}`;
       const node = el('div', { class: `m-item ${it.type}` + (it.id === this.sel ? ' sel' : '') + (it.gap ? ' gap' : ''), style: { left: start * this.pps + 'px', width: Math.max(4, d * this.pps) + 'px', ...(it.sep ? { background: it.accent, color: textOn(it.accent) } : {}) }, title: `${name}\n${fmtTime(d, true)}` }, [
         el('div', { class: 'nm', text: name }),
         el('div', { class: 'du', text: fmtTime(d, true) + (it.muted ? ' · 🔇' : '') + ((it.speed || 1) !== 1 ? ` · 🐢 ${it.speed}×` : '') + (it.type === 'clip' && this.clipAnns(it).length ? ` · ✎${this.clipAnns(it).length}` : '') }),
@@ -1227,45 +1229,61 @@ const Montage = {
   },
 
   // ---------- separación entre secuencias ----------
-  // mode: 'card' (cortinilla con número), 'black' (fundido a negro) o 'none'
-  applyGaps(mode, silent) {
+  gapDurSelect() {
+    const d = el('select', { title: 'Duración de la pausa' }, [['0.5', '0,5 s'], ['1', '1 s'], ['1.5', '1,5 s'], ['2', '2 s'], ['3', '3 s']].map(([v, t]) => el('option', { value: v, text: t })));
+    d.value = String(this.m.gapDur || 1);
+    return d;
+  },
+  // mode: 'blank' (minipausa en negro), 'card' (cortinilla con número), 'black' (fundido a negro sin pausa) o 'none'
+  // La pausa va entre CADA secuencia y la siguiente, sean o no del mismo botón
+  applyGaps(mode, silent, dur) {
     this.m.track = this.m.track.filter((x) => !x.gap);
     this.m.gap = mode;
+    if (dur) this.m.gapDur = dur;
+    const gd = this.m.gapDur || 1;
     const tr = this.m.track;
     const clips = tr.filter((x) => x.type === 'clip');
-    if (mode === 'black') for (const c of clips) { c.fadeIn = true; c.fadeOut = true; }
-    if (mode === 'none') for (const c of clips) { c.fadeIn = false; c.fadeOut = false; }
-    if (mode === 'card') {
-      for (const c of clips) { c.fadeIn = false; c.fadeOut = false; }
+    for (const c of clips) { c.fadeIn = mode === 'black'; c.fadeOut = mode === 'black'; }
+    if (mode === 'blank' || mode === 'card') {
       const out = [];
       let n = 0;
       tr.forEach((it, i) => {
         if (it.type === 'clip') {
           n++;
-          // Solo entre dos vídeos seguidos (si delante hay un titular o una pausa de botón, ya se nota el cambio)
-          if (i > 0 && tr[i - 1].type === 'clip') {
+          // Antes de cada vídeo, salvo el primero o si justo delante ya hay un titular (portada de bloque)
+          const prev = out[out.length - 1];
+          if (prev && !(prev.type === 'title' && !prev.gap)) {
             const c = catById(it.cat);
-            out.push({ id: uid(), type: 'title', gap: true, text: `${n} / ${clips.length}`, sub: c ? c.name : (it.name || ''), dur: 1.5, bg: '#0b0f16', fg: '#ffffff', accent: c ? c.color : '#2f8cff', align: 'center', fadeIn: false, fadeOut: false });
+            out.push({ id: uid(), type: 'title', gap: true, blank: mode === 'blank', text: mode === 'blank' ? '' : `${n} / ${clips.length}`, sub: mode === 'blank' ? '' : (c ? c.name : (it.name || '')), dur: gd, bg: '#000000', fg: '#ffffff', accent: c ? c.color : '#2f8cff', align: 'center', fadeIn: false, fadeOut: false });
           }
         }
         out.push(it);
       });
       this.m.track = out;
     }
-    if (!silent) { this.render(); this.seek(Math.min(this.t, this.total())); toast(mode === 'none' ? 'Sin separación entre secuencias' : 'Separación aplicada entre secuencias'); }
+    if (!silent) {
+      this.render(); this.seek(Math.min(this.t, this.total()));
+      const k = this.m.track.filter((x) => x.gap).length;
+      toast(mode === 'none' ? 'Sin separación entre secuencias' : mode === 'black' ? 'Fundido a negro en cada secuencia' : `${k} pausa${k === 1 ? '' : 's'} de ${String(gd).replace('.', ',')} s entre secuencias`);
+    }
   },
   gapDialog() {
     const sel = el('select', {}, [
-      el('option', { value: 'card', text: 'Cortinilla con el número de secuencia (1,5 s)' }),
-      el('option', { value: 'black', text: 'Fundido a negro al acabar y al empezar cada vídeo' }),
+      el('option', { value: 'blank', text: 'Minipausa en negro (vacío)' }),
+      el('option', { value: 'card', text: 'Cortinilla con el número de secuencia' }),
+      el('option', { value: 'black', text: 'Fundido a negro, sin pausa' }),
       el('option', { value: 'none', text: 'Seguidas, sin separación' }),
     ]);
-    sel.value = this.m.gap || 'card';
+    sel.value = this.m.gap || 'blank';
+    const dur = this.gapDurSelect();
+    const sync = () => { dur.disabled = sel.value === 'black' || sel.value === 'none'; };
+    sel.addEventListener('change', sync); sync();
     openModal('Separación entre secuencias', el('div', {}, [
-      el('p', { class: 'muted small', text: 'Para que se note cuándo acaba un vídeo y empieza el siguiente. Se aplica a todo el montaje actual.' }), sel,
+      el('p', { class: 'muted small', text: 'Pone una pausa corta entre cada secuencia y la siguiente (también entre las del mismo botón), para que se note cuándo acaba un vídeo y empieza otro. Se aplica a todo el montaje; si luego añades vídeos, vuelve a pulsar ↔ Separación.' }),
+      el('div', { class: 'form' }, [el('label', { text: 'Tipo' }), sel, el('label', { text: 'Duración' }), dur]),
     ]), [
       { label: 'Cancelar', onClick: () => closeModal() },
-      { label: 'Aplicar', cls: 'accent', onClick: () => { closeModal(); commit(); this.applyGaps(sel.value); } },
+      { label: 'Aplicar', cls: 'accent', onClick: () => { closeModal(); commit(); this.applyGaps(sel.value, false, Number(dur.value)); } },
     ], { width: '520px' });
   },
 
@@ -1488,6 +1506,7 @@ function drawGapCard(ctx, W, H, it) {
   ctx.save();
   ctx.fillStyle = it.bg || '#0b0f16';
   ctx.fillRect(0, 0, W, H);
+  if (it.blank) { ctx.restore(); return; }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(255,255,255,.92)';
