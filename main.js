@@ -54,6 +54,8 @@ const IS_MAC = process.platform === 'darwin';
 
 app.whenReady().then(() => {
   // En Mac hace falta el menú de la app para que funcionen Cmd+C / Cmd+V / Cmd+Q
+  // En Windows/Linux el menú lo dibuja la propia app (barra «Archivo, Edición…»)
+  if (!IS_MAC) Menu.setApplicationMenu(null);
   if (IS_MAC) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }]));
   createWindow();
   // Buscar actualizaciones al arrancar (solo en la versión instalada)
@@ -259,6 +261,7 @@ ipcMain.handle('open-project', async (_e, givenPath) => {
     p = r.filePaths[0];
   }
   const data = JSON.parse(fs.readFileSync(p, 'utf8'));
+  addRecent(p, data && data.name);
   return { path: p, data };
 });
 
@@ -274,7 +277,40 @@ ipcMain.handle('save-project', async (_e, { filePath, data, suggested }) => {
     p = r.filePath;
   }
   fs.writeFileSync(p, JSON.stringify(data, null, 1), 'utf8');
+  addRecent(p, data && data.name);
   return p;
+});
+
+// ---------- Proyectos recientes ----------
+const RECENT_FILE = () => path.join(app.getPath('userData'), 'recientes.json');
+const RECENT_MAX = 12;
+function readRecent() {
+  try { const r = JSON.parse(fs.readFileSync(RECENT_FILE(), 'utf8')); return Array.isArray(r) ? r : []; } catch { return []; }
+}
+function writeRecent(list) {
+  try { fs.writeFileSync(RECENT_FILE(), JSON.stringify(list.slice(0, RECENT_MAX), null, 1), 'utf8'); } catch { /* nada */ }
+}
+function addRecent(p, name) {
+  const key = path.resolve(p).toLowerCase();
+  const list = readRecent().filter((r) => path.resolve(r.path).toLowerCase() !== key);
+  list.unshift({ path: p, name: name || path.basename(p, path.extname(p)), at: Date.now() });
+  writeRecent(list);
+  try { app.addRecentDocument(p); } catch { /* nada */ }
+}
+ipcMain.handle('recent-list', () => readRecent().map((r) => ({ ...r, exists: fs.existsSync(r.path) })));
+ipcMain.handle('recent-remove', (_e, p) => { writeRecent(readRecent().filter((r) => r.path !== p)); return true; });
+ipcMain.handle('recent-clear', () => { writeRecent([]); try { app.clearRecentDocuments(); } catch { /* nada */ } return true; });
+
+// ---------- Acciones de ventana (menú superior) ----------
+ipcMain.handle('win-action', (_e, a) => {
+  if (!win) return;
+  const wc = win.webContents;
+  if (a === 'quit') win.close();
+  else if (a === 'fullscreen') win.setFullScreen(!win.isFullScreen());
+  else if (a === 'zoom-in') wc.setZoomLevel(Math.min(3, wc.getZoomLevel() + 0.5));
+  else if (a === 'zoom-out') wc.setZoomLevel(Math.max(-3, wc.getZoomLevel() - 0.5));
+  else if (a === 'zoom-reset') wc.setZoomLevel(0);
+  else if (a === 'devtools') wc.toggleDevTools();
 });
 
 ipcMain.handle('save-text', async (_e, { defaultName, filters, content }) => {
@@ -288,6 +324,16 @@ ipcMain.handle('open-text', async (_e, { filters }) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters });
   if (r.canceled || !r.filePaths[0]) return null;
   return fs.readFileSync(r.filePaths[0], 'utf8');
+});
+
+// Elegir una imagen (escudo, fondo…) y devolverla como data URL
+ipcMain.handle('read-image', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Elegir imagen', properties: ['openFile'], filters: [{ name: 'Imagen', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const p = r.filePaths[0];
+  const ext = path.extname(p).slice(1).toLowerCase();
+  const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml' }[ext] || 'application/octet-stream';
+  return `data:${mime};base64,${fs.readFileSync(p).toString('base64')}`;
 });
 
 ipcMain.handle('ffmpeg-check', async () => {

@@ -133,7 +133,7 @@ function newProject() {
     name: 'Nuevo análisis',
     video: null,
     meta: { rival: '', fecha: new Date().toISOString().slice(0, 10), competicion: '', lugar: '', resultado: '', secondHalf: null },
-    teams: t.teams || { home: { name: 'Salburua', color: '#1e88e5' }, away: { name: 'Rival', color: '#e53935' } },
+    teams: t.teams || { home: { name: (typeof Club !== 'undefined' && !Club.isDefault() && Club.get().name) || 'Salburua', color: '#1e88e5' }, away: { name: 'Rival', color: '#e53935' } },
     roster: t.roster,
     categories: t.categories,
     events: [],

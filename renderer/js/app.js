@@ -138,6 +138,7 @@ async function saveProject(saveAs = false) {
   window.api.setDirty(false);
   try { localStorage.removeItem('sfa.recovery'); } catch { /* nada */ }
   updateTitle();
+  if (typeof Recent !== 'undefined') Recent.renderEmpty();
   toast('Análisis guardado');
   return true;
 }
@@ -172,6 +173,7 @@ async function loadProjectData(data, path) {
   App.p = { ...base, ...data, meta: { ...base.meta, ...(data.meta || {}) } };
   App.p.playlists = App.p.playlists && App.p.playlists.length ? App.p.playlists : base.playlists;
   App.path = path || null;
+  if (path && typeof Recent !== 'undefined') Recent.renderEmpty();
   App.dirty = false;
   App.history = [];
   App.future = [];
@@ -1319,7 +1321,7 @@ function showHelp() {
     ['Espacio', 'Reproducir / pausa'], ['← / →', 'Retroceder / avanzar 3 s'], ['Shift + ← / →', 'Fotograma a fotograma'],
     ['↑ / ↓', 'Más / menos velocidad'], ['Tab', 'Cambiar equipo (Salburua / Rival)'], ['Teclas de la botonera', 'Etiquetar la acción'],
     ['D', 'Modo dibujo'], ['Esc', 'Salir del dibujo / cerrar'], ['F', 'Vídeo a pantalla completa'], ['Supr', 'Borrar el evento seleccionado'],
-    ['Ctrl + Z / Ctrl + Y', 'Deshacer / rehacer'], ['Ctrl + S', 'Guardar'], ['Ctrl + O', 'Abrir análisis'], ['Ctrl + rueda', 'Zoom en la línea de tiempo'],
+    ['Ctrl + Z / Ctrl + Y', 'Deshacer / rehacer'], ['Ctrl + N', 'Nuevo análisis'], ['Ctrl + S', 'Guardar'], ['Ctrl + Mayús + S', 'Guardar como…'], ['Ctrl + O', 'Abrir análisis'], ['F11', 'Pantalla completa'], ['Ctrl + rueda', 'Zoom en la línea de tiempo'],
   ];
   const t = el('table', { class: 'st' }, rows.map(([k, d]) => el('tr', {}, [el('td', {}, el('kbd', { text: k })), el('td', { text: d, style: { textAlign: 'left' } })])));
   const ver = el('p', { class: 'muted small', text: `Videydan 1.0 (compilación ${Updates.version || '—'})`, style: { marginTop: '12px' } });

@@ -101,7 +101,7 @@ const Montage = {
   },
   // Estilo por defecto de los rótulos nuevos (se puede cambiar con «Aplicar a todos»)
   textStyle() {
-    return { pos: 'bottom-left', bg: '#0f2747', accent: '#2f8cff', fg: '#ffffff', style: 'banda', size: 1, ...(this.m.textStyle || {}) };
+    return { pos: 'bottom-left', ...Club.textDefaults(), fg: '#ffffff', style: 'banda', size: 1, ...(this.m.textStyle || {}) };
   },
   outSize() {
     const first = this.m.track.find((x) => x.type === 'clip');
@@ -259,7 +259,7 @@ const Montage = {
     const st = this.textStyle();
     const tpl = o.template || this.m.cardTemplate || 'salburua';
     this.m.cardTemplate = tpl;
-    const card = (text, sub, accent) => ({ id: uid(), type: 'title', text, sub, extra: '', template: tpl, dur: 3, bg: st.bg || '#0f2747', fg: '#ffffff', accent: accent || (tpl === 'basica' ? '#2f8cff' : '#a3e635'), align: 'center', fadeIn: true, fadeOut: true });
+    const card = (text, sub, accent) => ({ id: uid(), type: 'title', text, sub, extra: '', template: tpl, dur: 3, bg: st.bg || '#0f2747', fg: '#ffffff', accent: accent || (tpl === 'basica' ? '#2f8cff' : Club.accent()), align: 'center', fadeIn: true, fadeOut: true });
     if (o.cover) {
       const H = App.p.teams.home.name, A = App.p.meta.rival || App.p.teams.away.name;
       const title = (o.coverTitle || '').trim() || `${H} vs ${A}`;
@@ -306,8 +306,7 @@ const Montage = {
     if (o.gap && o.gap !== 'none') this.applyGaps(o.gap, true, o.gapDur);
     // Carátula final «FIN»
     if (o.fin) {
-      const club = App.p.teams.home.name || 'Salburua';
-      this.m.track.push({ ...card((o.finText || 'FIN').trim() || 'FIN', o.finSub != null ? o.finSub.trim() : `${club} Futsal`), dur: 4, mascot: o.finMascot !== false, fin: true });
+      this.m.track.push({ ...card((o.finText || 'FIN').trim() || 'FIN', o.finSub != null ? o.finSub.trim() : Club.get().name), dur: 4, mascot: o.finMascot !== false, fin: true });
     }
     this.render();
     this.seek(0);
@@ -368,7 +367,7 @@ const Montage = {
     const st0 = this.textStyle();
     const drawPrev = () => {
       const H = App.p.teams.home.name, A = App.p.meta.rival || App.p.teams.away.name;
-      drawTitleCard(prev.getContext('2d'), 640, 360, { text: coverTitle.value.trim() || `${H} vs ${A}`, sub: coverSub.value.trim(), extra: coverExtra.value, template: tplSel.value, bg: st0.bg || '#0f2747', fg: '#ffffff', accent: tplSel.value === 'basica' ? '#2f8cff' : '#a3e635', align: 'center' });
+      drawTitleCard(prev.getContext('2d'), 640, 360, { text: coverTitle.value.trim() || `${H} vs ${A}`, sub: coverSub.value.trim(), extra: coverExtra.value, template: tplSel.value, bg: st0.bg || '#0f2747', fg: '#ffffff', accent: tplSel.value === 'basica' ? '#2f8cff' : Club.accent(), align: 'center' });
     };
     for (const i of [coverTitle, coverSub, coverExtra]) i.addEventListener('input', drawPrev);
     drawPrevRef = drawPrev;
@@ -518,7 +517,7 @@ const Montage = {
   insertTitle(tpl) {
     commit();
     this.m.cardTemplate = tpl;
-    const it = { id: uid(), type: 'title', text: 'TITULAR', sub: '', extra: '', template: tpl, dur: 4, bg: '#0f2747', fg: '#ffffff', accent: tpl === 'basica' ? '#2f8cff' : '#a3e635', align: 'center', fadeIn: true, fadeOut: true };
+    const it = { id: uid(), type: 'title', text: 'TITULAR', sub: '', extra: '', template: tpl, dur: 4, bg: '#0f2747', fg: '#ffffff', accent: tpl === 'basica' ? '#2f8cff' : Club.accent(), align: 'center', fadeIn: true, fadeOut: true };
     const r = this.itemAt(this.t);
     let idx = this.m.track.length;
     if (r) idx = this.m.track.indexOf(r.it) + (this.t > r.start + this.dur(r.it) / 2 ? 1 : 0);
@@ -826,7 +825,7 @@ const Montage = {
         el('label', { text: 'Duración (s)' }), num('dur', 0.5, 120),
         el('label', { text: 'Extras' }), el('div', {}, [
           (() => { const x = el('input', { type: 'checkbox' }); x.checked = s.crest !== false; x.addEventListener('change', ch(() => { s.crest = x.checked; })); return el('label', { class: 'inline' }, [x, 'Escudo arriba']); })(), ' ',
-          check('mascot', 'Txuri'),
+          check('mascot', 'Mascota'),
         ]),
         el('label', { text: 'Color acento' }), color('accent'),
         el('label', { text: 'Color texto' }), color('fg'),
@@ -841,7 +840,8 @@ const Montage = {
           this.m.cardTemplate = s.template;
           this.render(); this.draw();
           toast('Plantilla aplicada a todos los titulares');
-        } }));
+        } }),
+        el('button', { class: 'wide', style: { marginTop: '6px' }, text: '🛡 Mi club: escudo, colores y foto…', title: 'Personaliza las plantillas con el escudo y los colores de tu equipo', onclick: () => Club.dialog() }));
     } else {
       if (!s.style) s.style = 'banda';
       if (!s.size) s.size = 1;
@@ -1348,9 +1348,9 @@ function templatePicker(current, onPick, sample) {
   const box = el('div', { class: 'tpl-picker' });
   const draw = () => {
     box.innerHTML = '';
-    for (const [v, label] of CARD_TEMPLATES) {
+    for (const [v, label] of cardTemplates()) {
       const c = el('canvas', { width: 320, height: 180 });
-      drawTitleCard(c.getContext('2d'), 320, 180, { text: (sample && sample.text) || 'Titular', sub: (sample && sample.sub) || 'Salburua Futsal', template: v, bg: '#0f2747', fg: '#ffffff', accent: v === 'basica' ? '#2f8cff' : '#a3e635', align: 'center' });
+      drawTitleCard(c.getContext('2d'), 320, 180, { text: (sample && sample.text) || 'Titular', sub: (sample && sample.sub) || Club.get().name, template: v, bg: '#0f2747', fg: '#ffffff', accent: v === 'basica' ? '#2f8cff' : Club.accent(), align: 'center' });
       const card = el('button', { class: 'tpl-card' + (v === current ? ' on' : ''), title: label, onclick: () => { current = v; draw(); onPick(v); } }, [c, el('span', { text: label.split(' · ')[0] })]);
       box.append(card);
     }
@@ -1379,6 +1379,16 @@ const CARD_TEMPLATES = [
   ['cosmico', 'Cósmico · escudo galáctico'],
   ['basica', 'Básica · sin imágenes'],
 ];
+// Con un club propio: «Club» (franjas con sus colores) y «Foto» (su foto de fondo)
+function cardTemplates() {
+  if (Club.isDefault()) return CARD_TEMPLATES;
+  const name = Club.get().name || 'Club';
+  return [
+    ['salburua', `Club · ${name} con sus colores y escudo`],
+    ['estadio', 'Foto · tu foto de fondo con el escudo'],
+    ['basica', 'Básica · sin imágenes'],
+  ];
+}
 const CARD_IMG = {};
 function cardImg(name) {
   if (!CARD_IMG[name]) {
@@ -1391,6 +1401,14 @@ function cardImg(name) {
   return im.complete && im.naturalWidth ? im : null;
 }
 ['escudo.png', 'fondo-estadio.jpg', 'fondo-cosmico.jpg', 'txuri-celebra.webp'].forEach(cardImg);
+
+// Escudo encajado en un cuadrado de lado d centrado en (cx, cy), sin deformarlo
+function drawFit(ctx, im, cx, cy, d) {
+  const s = d / Math.max(im.naturalWidth, im.naturalHeight);
+  const w = im.naturalWidth * s, h = im.naturalHeight * s;
+  ctx.drawImage(im, cx - w / 2, cy - h / 2, w, h);
+}
+function mascotOn(it) { return !!(it.mascot && Club.mascotImg()); }
 
 // Dibuja una imagen cubriendo el área (como «cover»), con desenfoque y transparencia
 function drawCover(ctx, im, W, H, blur, alpha) {
@@ -1420,23 +1438,25 @@ function drawCardBackground(ctx, W, H, it) {
     return;
   }
   // Base: verdes del club (o el color del botón en las pausas entre botones)
-  const base = it.sep ? [it.bg, shade(it.bg, -0.5), shade(it.bg, -0.75)] : ['#14532d', '#0b3d1f', '#03170b'];
+  const pal = Club.palette();
+  const base = it.sep ? [it.bg, shade(it.bg, -0.5), shade(it.bg, -0.75)] : pal.base;
   const g = ctx.createLinearGradient(0, 0, W, H);
   g.addColorStop(0, base[0]); g.addColorStop(0.55, base[1]); g.addColorStop(1, base[2]);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
-  const escudo = cardImg('escudo.png');
-  if (tpl === 'estadio' && cardImg('fondo-estadio.jpg')) {
-    drawCover(ctx, cardImg('fondo-estadio.jpg'), W, H, H * 0.012, 0.75);
-    ctx.fillStyle = it.sep ? hexToRgba(it.bg, 0.55) : 'rgba(6,50,24,.55)';
+  const escudo = Club.crestImg();
+  const foto = tpl === 'estadio' ? Club.bgImg() : null;
+  if (foto) {
+    drawCover(ctx, foto, W, H, H * 0.012, 0.75);
+    ctx.fillStyle = it.sep ? hexToRgba(it.bg, 0.55) : pal.tint;
     ctx.fillRect(0, 0, W, H);
-  } else if (tpl === 'cosmico' && cardImg('fondo-cosmico.jpg')) {
+  } else if (tpl === 'cosmico' && Club.isDefault() && cardImg('fondo-cosmico.jpg')) {
     drawCover(ctx, cardImg('fondo-cosmico.jpg'), W, H, H * 0.008, 0.8);
     ctx.fillStyle = it.sep ? hexToRgba(it.bg, 0.5) : 'rgba(2,24,12,.5)';
     ctx.fillRect(0, 0, W, H);
   } else {
-    // Salburua: franjas diagonales en distintas intensidades de verde + escudo grande difuminado
-    const bands = it.sep ? [[0.18, '#ffffff'], [0.1, '#ffffff'], [0.06, '#000000']] : [[0.22, '#22c55e'], [0.16, '#4ade80'], [0.12, '#16a34a']];
+    // Club: franjas diagonales en distintas intensidades de su color + escudo grande difuminado
+    const bands = it.sep ? [[0.18, '#ffffff'], [0.1, '#ffffff'], [0.06, '#000000']] : pal.bands;
     bands.forEach(([a, col], i) => {
       ctx.save();
       ctx.globalAlpha = a;
@@ -1452,7 +1472,7 @@ function drawCardBackground(ctx, W, H, it) {
       ctx.save();
       ctx.globalAlpha = it.sep ? 0.13 : 0.2;
       ctx.filter = `blur(${Math.round(H * 0.012)}px)`;
-      ctx.drawImage(escudo, W * 0.72 - d / 2, H * 0.5 - d / 2, d, d);
+      drawFit(ctx, escudo, W * 0.72, H * 0.5, d);
       ctx.restore();
     }
   }
@@ -1466,13 +1486,14 @@ function drawCardBackground(ctx, W, H, it) {
     const d = H * 0.17;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = H * 0.03;
-    const cx = it.align === 'left' ? W * 0.08 + d / 2 : (it.mascot ? W * 0.4 : W / 2);
-    ctx.drawImage(escudo, cx - d / 2, H * 0.09, d, d);
+    const cx = it.align === 'left' ? W * 0.08 + d / 2 : (mascotOn(it) ? W * 0.4 : W / 2);
+    drawFit(ctx, escudo, cx, H * 0.09 + d / 2, d);
     ctx.restore();
   }
-  // Txuri celebrando en la carátula de FIN
-  if (it.mascot && cardImg('txuri-celebra.webp')) {
-    const im = cardImg('txuri-celebra.webp');
+  // Mascota (Txuri en Salburua) en la carátula de FIN
+  const masc = it.mascot ? Club.mascotImg() : null;
+  if (masc) {
+    const im = masc;
     const h = H * 0.78, w = h * im.naturalWidth / im.naturalHeight;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = H * 0.03;
@@ -1533,15 +1554,15 @@ function drawTitleCard(ctx, W, H, it) {
   const big = (it.template && it.template !== 'basica') ? 1.1 : 1;
   const size = Math.round(H * 0.095 * big * (Number(it.size) || 1));
   ctx.font = `900 ${size}px "Segoe UI Black", "Segoe UI", sans-serif`;
-  const lines = wrapLines(ctx, it.text, it.mascot ? W * 0.6 : W * 0.84);
+  const lines = wrapLines(ctx, it.text, mascotOn(it) ? W * 0.6 : W * 0.84);
   const subSize = Math.round(H * 0.045 * (Number(it.size) || 1));
   const block = lines.length * size * 1.1 + (it.sub ? subSize * 1.8 : 0);
   let y = H / 2 - block / 2 + size * 0.55 + ((it.template && it.template !== 'basica' && !it.sep && it.crest !== false) ? H * 0.06 : 0);
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = H * 0.02;
-  for (const l of lines) { ctx.fillText(l, it.mascot && !left ? W * 0.4 : x, y); y += size * 1.1; }
+  for (const l of lines) { ctx.fillText(l, mascotOn(it) && !left ? W * 0.4 : x, y); y += size * 1.1; }
   ctx.restore();
-  const tx = it.mascot && !left ? W * 0.4 : x;
+  const tx = mascotOn(it) && !left ? W * 0.4 : x;
   const barW = W * 0.12;
   ctx.fillStyle = it.accent;
   ctx.fillRect(left ? tx : tx - barW / 2, y - size * 0.35, barW, Math.max(3, H * 0.008));

@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- ===== Menú ===== -->
+  <nav id="menubar"></nav>
   <!-- ===== Barra superior ===== -->
   <header id="topbar">
     <div class="brand" title="Videydan 1.0"><img class="logo-img" src="img/logo.png" alt=""><span class="brand-name">VIDEYDAN <b>1.0</b></span></div>
@@ -61,6 +63,7 @@
             <p>MP4, MOV, MKV, AVI… Si el formato no es compatible, el programa lo convierte.</p>
             <button id="btnEmptyOpen" class="accent big">Cargar vídeo</button>
             <button id="btnEmptyProject" class="big">Abrir análisis guardado</button>
+            <div id="emptyRecent" class="empty-recent"></div>
           </div>
         </div>
         <div id="drawBar" class="hidden">
@@ -420,6 +423,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="js/util.js"></script>
+  <script src="js/club.js"></script>
   <script src="js/shapes.js"></script>
   <script src="js/timeline.js"></script>
   <script src="js/stats.js"></script>
@@ -428,5 +432,6 @@
   <script src="js/boards.js"></script>
   <script src="js/updates.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/menu.js"></script>
 </body>
 </html>
