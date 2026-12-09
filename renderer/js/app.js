@@ -952,7 +952,7 @@ function layoutOverlay() {
 }
 
 function visibleShapes() {
-  if (App.drawing) return App.current ? [...App.draft, App.current] : App.draft;
+  if (App.drawing && App.drawHost === 'analysis') return App.current ? [...App.draft, App.current] : App.draft;
   if (App.activeAnn) return App.activeAnn.shapes;
   const v = App.video;
   if (v.src && v.paused) {
@@ -970,6 +970,30 @@ function renderOverlay() {
   ctx.clearRect(0, 0, App.ov.w, App.ov.h);
   const shapes = visibleShapes();
   if (shapes.length) drawShapes(ctx, shapes, App.ov.w, App.ov.h);
+  if (App.drawing && App.drawHost === 'analysis' && App.draft[App.drawSel]) drawSelection(ctx, App.draft[App.drawSel], App.ov.w, App.ov.h);
+}
+
+// ---------- Modo dibujo (sirve para Análisis y para Montaje) ----------
+function drawEl() { return App.drawHost === 'montage' ? $('#mCanvas') : $('#overlay'); }
+function drawRender() { if (App.drawHost === 'montage') Montage.draw(); else renderOverlay(); }
+
+// Abre la barra de dibujo sobre el escenario indicado con las formas dadas
+function startDrawUI(host, shapes, dur) {
+  App.drawHost = host;
+  App.draft = JSON.parse(JSON.stringify(shapes || []));
+  App.current = null;
+  App.drawSel = -1;
+  App.drag = null;
+  App.drawing = true;
+  App.playerNum = 1 + App.draft.filter((s) => s.type === 'player').length;
+  $('#drawDur').value = dur || 3;
+  const bar = $('#drawBar');
+  (host === 'montage' ? $('#mStage') : App.drawBarHome).append(bar);
+  bar.classList.remove('hidden');
+  $('#drawFrame').classList.toggle('hidden', host === 'montage');
+  drawEl().classList.add('drawing');
+  if (host === 'analysis') $('#cDraw').classList.add('accent'); else $('#mDraw').classList.add('accent');
+  drawRender();
 }
 
 function enterDraw(ann) {
@@ -978,32 +1002,33 @@ function enterDraw(ann) {
   stopQueue();
   clearPause();
   v.pause();
-  if (ann) { seek(ann.t); App.draft = JSON.parse(JSON.stringify(ann.shapes)); App.editingAnnId = ann.id; $('#drawDur').value = ann.dur; }
-  else {
-    const near = App.p.annotations.find((x) => Math.abs(x.t - v.currentTime) < 0.08);
-    if (near) { App.draft = JSON.parse(JSON.stringify(near.shapes)); App.editingAnnId = near.id; $('#drawDur').value = near.dur; }
-    else { App.draft = []; App.editingAnnId = null; }
-  }
-  App.drawing = true;
-  App.playerNum = 1 + App.draft.filter((s) => s.type === 'player').length;
-  $('#drawBar').classList.remove('hidden');
-  $('#overlay').classList.add('drawing');
-  $('#cDraw').classList.add('accent');
-  renderOverlay();
+  if (ann) { seek(ann.t); App.editingAnnId = ann.id; startDrawUI('analysis', ann.shapes, ann.dur); return; }
+  const near = App.p.annotations.find((x) => Math.abs(x.t - v.currentTime) < 0.08);
+  App.editingAnnId = near ? near.id : null;
+  startDrawUI('analysis', near ? near.shapes : [], near ? near.dur : 3);
 }
 
 function exitDraw() {
+  const host = App.drawHost;
   App.drawing = false;
   App.draft = [];
   App.current = null;
   App.editingAnnId = null;
+  App.drawSel = -1;
+  App.drag = null;
+  App.montageDraw = null;
   $('#drawBar').classList.add('hidden');
   $('#overlay').classList.remove('drawing');
+  $('#mCanvas').classList.remove('drawing');
   $('#cDraw').classList.remove('accent');
-  renderOverlay();
+  $('#mDraw').classList.remove('accent');
+  App.drawHost = 'analysis';
+  App.drawBarHome.append($('#drawBar'));
+  if (host === 'montage') Montage.draw(); else renderOverlay();
 }
 
 function saveDrawing() {
+  if (App.drawHost === 'montage') return Montage.saveDrawing();
   if (!App.draft.length) {
     if (App.editingAnnId) { commit(); App.p.annotations = App.p.annotations.filter((a) => a.id !== App.editingAnnId); }
     exitDraw(); renderDrawings(); refreshTimeline();
@@ -1026,41 +1051,95 @@ function saveDrawing() {
 }
 
 function ovPoint(ev) {
-  const r = $('#overlay').getBoundingClientRect();
+  const r = ev.currentTarget.getBoundingClientRect();
   return [clamp((ev.clientX - r.left) / r.width, 0, 1), clamp((ev.clientY - r.top) / r.height, 0, 1)];
 }
+function ovSize(ev) { const r = ev.currentTarget.getBoundingClientRect(); return { W: r.width, H: r.height }; }
 
 async function ovDown(ev) {
   if (!App.drawing || ev.button !== 0) return;
   const [x, y] = ovPoint(ev);
+  const { W, H } = ovSize(ev);
+  const px = x * W, py = y * H;
+  // Asas de la forma seleccionada: cambiar tamaño o extremos (con cualquier herramienta)
+  const sel = App.draft[App.drawSel];
+  if (sel) {
+    const k = handleAt(sel, px, py, W, H);
+    if (k) { App.drag = { mode: 'handle', k, s: sel, orig: JSON.parse(JSON.stringify(sel)), W, H }; ev.currentTarget.setPointerCapture(ev.pointerId); return; }
+  }
+  if (App.tool === 'select') {
+    const i = shapeAt(App.draft, px, py, W, H);
+    App.drawSel = i;
+    if (i >= 0) { App.drag = { mode: 'move', s: App.draft[i], last: [x, y] }; ev.currentTarget.setPointerCapture(ev.pointerId); }
+    drawRender();
+    return;
+  }
   const base = { color: App.color, w: App.width };
   if (App.tool === 'player') {
     App.draft.push({ type: 'player', x, y, label: String(App.playerNum++), ...base });
-    renderOverlay();
+    App.drawSel = App.draft.length - 1;
+    drawRender();
     return;
   }
   if (App.tool === 'text') {
     const t = await askText('Texto en el vídeo', '', 'Ej.: ¡Vigilar el segundo palo!');
-    if (t) { App.draft.push({ type: 'text', x, y, text: t, size: 30, ...base }); renderOverlay(); }
+    if (t) { App.draft.push({ type: 'text', x, y, text: t, size: 30, ...base }); App.drawSel = App.draft.length - 1; drawRender(); }
     return;
   }
   App.current = App.tool === 'pen' ? { type: 'pen', pts: [[x, y]], ...base } : { type: App.tool, x1: x, y1: y, x2: x, y2: y, ...base };
-  $('#overlay').setPointerCapture(ev.pointerId);
+  ev.currentTarget.setPointerCapture(ev.pointerId);
 }
 function ovMove(ev) {
-  if (!App.current) return;
+  if (!App.drawing) return;
   const [x, y] = ovPoint(ev);
+  if (App.drag) {
+    const d = App.drag;
+    if (d.mode === 'move') { moveShape(d.s, x - d.last[0], y - d.last[1]); d.last = [x, y]; }
+    else dragHandle(d.s, d.k, x, y, d.W, d.H, d.orig);
+    drawRender();
+    return;
+  }
+  if (!App.current) {
+    // Cursor según lo que hay debajo
+    const { W, H } = ovSize(ev);
+    const sel = App.draft[App.drawSel];
+    let cur = App.tool === 'select' ? 'default' : 'crosshair';
+    if (sel && handleAt(sel, x * W, y * H, W, H)) cur = 'nwse-resize';
+    else if (App.tool === 'select' && shapeAt(App.draft, x * W, y * H, W, H) >= 0) cur = 'move';
+    ev.currentTarget.style.cursor = cur;
+    return;
+  }
   if (App.current.type === 'pen') App.current.pts.push([x, y]);
   else { App.current.x2 = x; App.current.y2 = y; }
-  renderOverlay();
+  drawRender();
 }
 function ovUp() {
+  if (App.drag) { App.drag = null; drawRender(); return; }
   const s = App.current;
   if (!s) return;
   App.current = null;
   const big = s.type === 'pen' ? s.pts.length > 2 : Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > 0.01;
-  if (big) App.draft.push(s);
-  renderOverlay();
+  if (big) { App.draft.push(s); App.drawSel = App.draft.length - 1; }
+  drawRender();
+}
+// Doble clic: editar el texto o el número del jugador
+async function ovDbl(ev) {
+  if (!App.drawing) return;
+  const [x, y] = ovPoint(ev);
+  const { W, H } = ovSize(ev);
+  const i = shapeAt(App.draft, x * W, y * H, W, H);
+  const s = App.draft[i];
+  if (!s || (s.type !== 'text' && s.type !== 'player')) return;
+  App.drawSel = i;
+  const t = await askText(s.type === 'text' ? 'Editar texto' : 'Número o letra del jugador', s.type === 'text' ? s.text : s.label, '');
+  if (t) { if (s.type === 'text') s.text = t; else s.label = t; }
+  drawRender();
+}
+function deleteDrawSel() {
+  if (!App.draft[App.drawSel]) return;
+  App.draft.splice(App.drawSel, 1);
+  App.drawSel = -1;
+  drawRender();
 }
 
 function renderDrawings() {
@@ -1247,6 +1326,7 @@ function showHelp() {
 
 // ================== Vistas ==================
 function setView(v) {
+  if (App.drawing) exitDraw();
   App.view = v;
   $$('.views button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   $('#analysisView').classList.toggle('hidden', v !== 'analysis');
@@ -1297,12 +1377,14 @@ function onKey(e) {
     const k = e.key.toLowerCase();
     if (k === 's') { e.preventDefault(); saveProject(e.shiftKey); }
     else if (k === 'o') { e.preventDefault(); openProject(); }
-    else if (k === 'z' && !typing) { e.preventDefault(); if (App.drawing) { App.draft.pop(); renderOverlay(); } else undo(); }
+    else if (k === 'z' && !typing) { e.preventDefault(); if (App.drawing) { App.draft.pop(); App.drawSel = -1; drawRender(); } else undo(); }
     else if (k === 'y' && !typing) { e.preventDefault(); redo(); }
     else if (k === 'd' && !typing && App.view === 'montage') { e.preventDefault(); Montage.duplicate(); }
     return;
   }
   if (typing) return;
+  if (App.drawing && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); deleteDrawSel(); return; }
+  if (App.drawing && App.drawHost === 'montage') return;
   if (App.view === 'montage') { Montage.onKey(e); return; }
   if (App.view !== 'analysis') return;
   const v = App.video;
@@ -1443,15 +1525,21 @@ function bind() {
   $('#plExportSep').onclick = () => { const pl = currentPlaylist(); if (pl) exportItems(queueFromPlaylist(pl), 'separate', pl.name, $('#plDrawings').checked); };
 
   // Dibujo
-  const ov = $('#overlay');
-  ov.addEventListener('pointerdown', ovDown);
-  ov.addEventListener('pointermove', ovMove);
-  ov.addEventListener('pointerup', ovUp);
+  App.drawBarHome = $('#drawBar').parentElement;
+  App.drawHost = 'analysis';
+  App.drawSel = -1;
+  for (const ov of [$('#overlay'), $('#mCanvas')]) {
+    ov.addEventListener('pointerdown', ovDown);
+    ov.addEventListener('pointermove', ovMove);
+    ov.addEventListener('pointerup', ovUp);
+    ov.addEventListener('dblclick', ovDbl);
+  }
   $$('#drawBar .tools button').forEach((b) => { b.onclick = () => { App.tool = b.dataset.tool; $$('#drawBar .tools button').forEach((x) => x.classList.toggle('active', x === b)); }; });
-  $$('#drawBar .colors button').forEach((b) => { b.onclick = () => { App.color = b.dataset.color; $$('#drawBar .colors button').forEach((x) => x.classList.toggle('active', x === b)); }; });
-  $('#drawWidth').onchange = (e) => { App.width = Number(e.target.value); };
-  $('#drawUndo').onclick = () => { App.draft.pop(); renderOverlay(); };
-  $('#drawClear').onclick = () => { App.draft = []; App.playerNum = 1; renderOverlay(); };
+  $$('#drawBar .colors button').forEach((b) => { b.onclick = () => { App.color = b.dataset.color; $$('#drawBar .colors button').forEach((x) => x.classList.toggle('active', x === b)); const s = App.draft[App.drawSel]; if (s) { s.color = App.color; drawRender(); } }; });
+  $('#drawWidth').onchange = (e) => { App.width = Number(e.target.value); const s = App.draft[App.drawSel]; if (s) { s.w = App.width; drawRender(); } };
+  $('#drawUndo').onclick = () => { App.draft.pop(); App.drawSel = -1; drawRender(); };
+  $('#drawDelSel').onclick = deleteDrawSel;
+  $('#drawClear').onclick = () => { App.draft = []; App.drawSel = -1; App.playerNum = 1; drawRender(); };
   $('#drawSave').onclick = saveDrawing;
   $('#drawFrame').onclick = exportFrame;
   $('#drawExit').onclick = exitDraw;

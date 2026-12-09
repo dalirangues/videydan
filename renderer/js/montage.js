@@ -15,7 +15,35 @@ const Montage = {
   },
 
   // ---------- utilidades ----------
-  dur(it) { return it.type === 'clip' ? Math.max(0.1, it.out - it.in) : Math.max(0.5, Number(it.dur) || 3); },
+  dur(it) {
+    if (it.type !== 'clip') return Math.max(0.5, Number(it.dur) || 3);
+    const p = this.clipParts(it);
+    return Math.max(0.1, p.length ? p[p.length - 1].l1 : it.out - it.in);
+  },
+  // Dibujos del clip (dentro de su recorte), por orden
+  clipAnns(it) { return (it.anns || []).filter((a) => a.at >= it.in - 0.01 && a.at < it.out - 0.01).sort((a, b) => a.at - b.at); },
+  // Trozos del clip en el montaje: vídeo (a su velocidad) y pausas congeladas con dibujo
+  clipParts(it) {
+    const sp = it.speed || 1;
+    const parts = [];
+    let cur = it.in, l = 0;
+    for (const a of this.clipAnns(it)) {
+      const at = Math.max(a.at, it.in);
+      if (at > cur + 0.001) { const d = (at - cur) / sp; parts.push({ k: 'v', s0: cur, s1: at, l0: l, l1: l + d }); l += d; cur = at; }
+      const d = clamp(Number(a.dur) || 3, 0.5, 60);
+      parts.push({ k: 'f', ann: a, at, l0: l, l1: l + d });
+      l += d;
+    }
+    if (it.out > cur + 0.001) { const d = (it.out - cur) / sp; parts.push({ k: 'v', s0: cur, s1: it.out, l0: l, l1: l + d }); }
+    return parts;
+  },
+  partAt(it, local) {
+    const ps = this.clipParts(it);
+    for (const p of ps) if (local >= p.l0 && local < p.l1) return p;
+    return ps[ps.length - 1] || { k: 'v', s0: it.in, s1: it.out, l0: 0, l1: it.out - it.in };
+  },
+  // Segundo del vídeo original que se ve en un momento del clip
+  srcAt(it, local) { const p = this.partAt(it, local); return p.k === 'f' ? p.at : p.s0 + (local - p.l0) * (it.speed || 1); },
   starts() { let s = 0; return this.m.track.map((it) => { const r = { it, start: s }; s += this.dur(it); return r; }); },
   total() { return this.m.track.reduce((a, it) => a + this.dur(it), 0); },
   itemAt(t) {
@@ -73,6 +101,8 @@ const Montage = {
     $('#mSplit').onclick = () => this.split();
     $('#mDup').onclick = () => this.duplicate();
     $('#mDel').onclick = () => this.remove();
+    $('#mDraw').onclick = () => (App.drawing && App.drawHost === 'montage' ? exitDraw() : this.enterDraw());
+    $('#mGaps').onclick = () => this.gapDialog();
     $('#mZoom').oninput = (e) => { this.pps = Number(e.target.value); this.renderTimeline(); };
     new ResizeObserver(() => { if (this.visible) { this.layoutCanvas(); this.draw(); } }).observe($('#mStage'));
 
@@ -131,7 +161,7 @@ const Montage = {
       }
     }, { passive: false });
 
-    this.v.addEventListener('ended', () => { if (this.playing && this.cur) { this.t = this.cur.start + this.dur(this.cur.it); this.next(); } });
+    this.v.addEventListener('ended', () => { if (this.playing && this.cur && !(this.part && this.part.k === 'f')) { this.t = this.cur.start + this.dur(this.cur.it); this.next(); } });
     const loop = (now) => { this.tick(now); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   },
@@ -225,7 +255,9 @@ const Montage = {
       }
       lastCat = e.cat;
       if (o.perTitle) this.m.track.push({ ...card(title, `${teamName(e.team)} · ${fmtTime(e.t)}`, c.color), dur: 2.5, fadeOut: false });
-      const clip = { id: uid(), type: 'clip', src: b.id, name: title, cat: e.cat, eventId: e.id, in: Math.max(0, e.start), out: Math.min(b.duration || e.end, e.end), fadeIn: false, fadeOut: false, muted: false };
+      const clip = { id: uid(), type: 'clip', src: b.id, name: title, cat: e.cat, eventId: e.id, in: Math.max(0, e.start), out: Math.min(b.duration || e.end, e.end), fadeIn: false, fadeOut: false, muted: false, speed: Number(o.speed) || 1 };
+      // Los dibujos del análisis viajan con la secuencia (copia editable en el montaje)
+      if (o.drawings !== false) clip.anns = this.annsFromAnalysis(clip);
       this.m.track.push(clip);
       if (o.rotulo !== 'none') {
         const isAuto = new RegExp(`^${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\d+$`).test(title);
@@ -236,6 +268,7 @@ const Montage = {
         this.m.texts.push({ id: uid(), type: 'text', text, sub, clip: clip.id, offset: 0, dur: Math.min(o.rotDur, this.dur(clip)), ...st, accent: c.color });
       }
     });
+    if (o.gap && o.gap !== 'none') this.applyGaps(o.gap, true);
     // Carátula final «FIN»
     if (o.fin) {
       const club = App.p.teams.home.name || 'Salburua';
@@ -273,6 +306,15 @@ const Montage = {
       el('option', { value: '4', text: '4 segundos' }),
     ]);
     pause.value = '3';
+    const gap = el('select', {}, [
+      el('option', { value: 'card', text: 'Cortinilla con el número de secuencia (1,5 s)' }),
+      el('option', { value: 'black', text: 'Fundido a negro (1 s)' }),
+      el('option', { value: 'none', text: 'Seguidas, sin separación' }),
+    ]);
+    gap.value = this.m.gap || 'card';
+    const speed = el('select', {}, [['1', 'Normal (1×)'], ['0.75', 'Un poco más lenta (0,75×)'], ['0.5', 'Cámara lenta (0,5×)']].map(([v, t]) => el('option', { value: v, text: t })));
+    const withDraw = el('input', { type: 'checkbox' });
+    withDraw.checked = true;
     const cover = el('input', { type: 'checkbox' });
     cover.checked = true;
     // Título de la portada: por defecto, el nombre del vídeo importado (análisis o scouting)
@@ -323,6 +365,9 @@ const Montage = {
       el('label', { text: 'Titulares de bloque' }), el('div', {}, [el('label', { class: 'inline' }, [blocks, 'Pantalla al empezar cada bloque de la botonera (puedes cambiar el texto)']), blockList,
         el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Consejo: con «Agrupadas por botón» cada bloque sale una sola vez.' })]),
       el('label', { text: 'Pausa al cambiar de botón' }), el('div', {}, [pause, el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Pantalla con el nombre del botón (sobre su color) cada vez que cambia el tipo de jugada, para que se note el cambio.' })]),
+      el('label', { text: 'Entre secuencias' }), el('div', {}, [gap, el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Para que se note cuándo acaba un vídeo y empieza otro.' })]),
+      el('label', { text: 'Velocidad' }), el('div', {}, [speed, el('div', { class: 'muted small', style: { marginTop: '4px' }, text: 'Luego puedes cambiarla en cada clip, o añadir una repetición a cámara lenta.' })]),
+      el('label', { text: 'Dibujos' }), el('label', { class: 'inline' }, [withDraw, `Incluir los dibujos del análisis con su pausa (${App.p.annotations.length})`]),
       el('label', { text: 'Carátula final' }), el('div', { class: 'inline' }, [fin, 'Al final, con el texto', finText, finMascot, 'con Txuri']),
       el('label', { text: 'Rótulos' }), rot,
       el('label', { text: 'Duración rótulo (s)' }), rotDur,
@@ -349,6 +394,7 @@ const Montage = {
           pause: Number(pause.value), cover: cover.checked, coverTitle: coverTitle.value, coverSub: coverSub.value, coverExtra: coverExtra.value,
           template: tplSel.value, blocks: blocks.checked, blockNames: Object.fromEntries(Object.entries(nameInputs).map(([g, i]) => [g, i.value])),
           fin: fin.checked, finText: finText.value, finMascot: finMascot.checked, replace: mode.value === 'replace',
+          gap: gap.value, speed: Number(speed.value), drawings: withDraw.checked,
         });
       } },
     ], { width: '780px' });
@@ -465,7 +511,13 @@ const Montage = {
     commit();
     const a = r.it;
     const b = { ...JSON.parse(JSON.stringify(a)), id: uid() };
-    if (a.type === 'clip') { a.out = a.in + off; b.in = a.out; } else { b.dur = a.dur - off; a.dur = off; }
+    if (a.type === 'clip') {
+      const src = this.srcAt(a, off);
+      if (src <= a.in + 0.05 || src >= a.out - 0.05) return toast('Coloca el cabezal dentro del vídeo, no en una pausa de dibujo');
+      a.out = src; b.in = src;
+      a.anns = (a.anns || []).filter((x) => x.at < src);
+      b.anns = (b.anns || []).filter((x) => x.at >= src);
+    } else { b.dur = a.dur - off; a.dur = off; }
     a.fadeOut = false; b.fadeIn = false;
     this.m.track.splice(this.m.track.indexOf(a) + 1, 0, b);
     // Los rótulos que caen en la segunda parte pasan a ir pegados a ella
@@ -534,9 +586,9 @@ const Montage = {
     for (const { it, start } of this.starts()) {
       const d = this.dur(it);
       const name = it.type === 'clip' ? (it.name || (this.binItem(it.src) || {}).name || 'Clip') : `T · ${it.text}`;
-      const node = el('div', { class: `m-item ${it.type}` + (it.id === this.sel ? ' sel' : ''), style: { left: start * this.pps + 'px', width: Math.max(4, d * this.pps) + 'px', ...(it.sep ? { background: it.accent, color: textOn(it.accent) } : {}) }, title: `${name}\n${fmtTime(d, true)}` }, [
+      const node = el('div', { class: `m-item ${it.type}` + (it.id === this.sel ? ' sel' : '') + (it.gap ? ' gap' : ''), style: { left: start * this.pps + 'px', width: Math.max(4, d * this.pps) + 'px', ...(it.sep ? { background: it.accent, color: textOn(it.accent) } : {}) }, title: `${name}\n${fmtTime(d, true)}` }, [
         el('div', { class: 'nm', text: name }),
-        el('div', { class: 'du', text: fmtTime(d, true) + (it.muted ? ' · 🔇' : '') }),
+        el('div', { class: 'du', text: fmtTime(d, true) + (it.muted ? ' · 🔇' : '') + ((it.speed || 1) !== 1 ? ` · 🐢 ${it.speed}×` : '') + (it.type === 'clip' && this.clipAnns(it).length ? ` · ✎${this.clipAnns(it).length}` : '') }),
         el('div', { class: 'h l' }), el('div', { class: 'h r' }),
       ]);
       node.addEventListener('mousedown', (e) => this.itemDown(e, it, node, start));
@@ -586,7 +638,7 @@ const Montage = {
       const dx = ev.clientX - x0;
       if (!moved && Math.abs(dx) < 4) return;
       if (!moved) { moved = true; commit(); }
-      const ds = dx / this.pps;
+      const ds = (dx / this.pps) * (it.type === 'clip' ? (it.speed || 1) : 1);
       if (handle === 'l' && it.type === 'clip') it.in = clamp(orig.in + ds, 0, it.out - 0.2);
       else if (handle === 'r' && it.type === 'clip') it.out = clamp(orig.out + ds, it.in + 0.2, b ? b.duration : orig.out);
       else if (handle && it.type === 'title') it.dur = clamp(orig.dur + (handle === 'r' ? ds : -ds), 0.5, 120);
@@ -678,9 +730,21 @@ const Montage = {
         el('label', { text: 'Duración' }), el('span', { text: fmtTime(this.dur(s), true) }),
         el('label', { text: 'Fundidos' }), el('div', {}, [check('fadeIn', 'Entrada'), ' ', check('fadeOut', 'Salida')]),
         el('label', { text: 'Audio' }), check('muted', 'Silenciar'),
+        el('label', { text: 'Velocidad' }), (() => {
+          const x = el('select', {}, [['1', 'Normal (1×)'], ['0.75', '0,75×'], ['0.5', 'Cámara lenta 0,5×'], ['0.25', 'Muy lenta 0,25×']].map(([v, t]) => el('option', { value: v, text: t })));
+          x.value = String(s.speed || 1);
+          x.addEventListener('change', ch(() => { s.speed = Number(x.value); this.renderProps(); this.seek(this.t); }));
+          return x;
+        })(),
+        el('label', { text: 'Dibujos' }), this.annList(s),
         el('label', { text: 'Archivo' }), el('span', { class: 'muted small', text: b ? b.path : '—', style: { wordBreak: 'break-all' } }),
       ]);
       box.append(el('h4', { text: 'Clip de vídeo', style: { margin: '0 0 10px' } }), form,
+        el('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '10px' } }, [
+          el('button', { text: '🐢 Añadir repetición a cámara lenta', title: 'Pone justo detrás una copia de este clip a 0,5×', onclick: () => this.slowRepeat(s) }),
+          s.src === (this.m.bin.find((x) => x.path === App.p.video) || {}).id ? el('button', { text: '↺ Traer de nuevo los dibujos del análisis', title: 'Sustituye los dibujos de este clip por los que tiene ahora el análisis en ese tramo', onclick: () => { commit(); s.anns = this.annsFromAnalysis(s); this.render(); this.seek(this.t); toast(`${s.anns.length} dibujo(s) traídos del análisis`); } }) : null,
+        ]),
+        el('p', { class: 'hint', text: 'Para ver solo un trozo a cámara lenta: córtalo con ✂ (S) y cambia la velocidad de ese trozo. Para dibujar, pon el cabezal en el fotograma y pulsa ✎ Dibujar.' }),
         el('p', { class: 'hint', text: 'También puedes recortar arrastrando los bordes del clip en la línea de tiempo.' }));
     } else if (s.type === 'title') {
       form = el('div', { class: 'form' }, [
@@ -796,9 +860,20 @@ const Montage = {
         if (tok !== this.token) return;
       }
       this.v.muted = !!r.it.muted;
-      this.v.currentTime = r.it.in + (this.t - r.start);
+      const local = this.t - r.start;
+      const part = this.partAt(r.it, local);
+      this.part = part;
+      this.v.playbackRate = r.it.speed || 1;
       this.v.style.visibility = 'visible';
-      if (play && this.playing) { try { await this.v.play(); } catch { /* nada */ } } else this.v.pause();
+      if (part.k === 'f') {
+        // Pausa con dibujo: vídeo congelado
+        this.v.pause();
+        this.v.currentTime = part.at;
+        this.clock = performance.now();
+      } else {
+        this.v.currentTime = part.s0 + (local - part.l0) * (r.it.speed || 1);
+        if (play && this.playing) { try { await this.v.play(); } catch { /* nada */ } } else this.v.pause();
+      }
     } else {
       this.v.pause();
       this.v.style.visibility = 'hidden';
@@ -812,9 +887,16 @@ const Montage = {
     if (this.playing && this.cur) {
       const { it, start } = this.cur;
       if (it.type === 'clip') {
-        if (!this.v.paused && this.v.dataset.src) {
-          this.t = start + (this.v.currentTime - it.in);
-          if (this.v.currentTime >= it.out - 0.02) { this.t = start + this.dur(it); this.next(); }
+        const p = this.part;
+        const end = start + this.dur(it);
+        if (p && p.k === 'f') {
+          const dt = (now - (this.clock || now)) / 1000;
+          this.clock = now;
+          this.t += dt;
+          if (this.t >= start + p.l1 - 0.001) { this.t = start + p.l1; if (this.t >= end - 0.01) this.next(); else this.enter(true); }
+        } else if (p && !this.v.paused && this.v.dataset.src) {
+          this.t = start + p.l0 + (this.v.currentTime - p.s0) / (it.speed || 1);
+          if (this.v.currentTime >= p.s1 - 0.02) { this.t = start + p.l1; if (this.t >= end - 0.01) this.next(); else this.enter(true); }
         }
       } else {
         const dt = (now - (this.clock || now)) / 1000;
@@ -852,6 +934,15 @@ const Montage = {
       const d = this.dur(r.it);
       const local = this.t - r.start;
       if (r.it.type === 'title') drawTitleCard(ctx, this.cw, this.ch, r.it);
+      const drawingHere = App.drawing && App.drawHost === 'montage';
+      if (r.it.type === 'clip' && !drawingHere) {
+        const p = this.partAt(r.it, local);
+        if (p.k === 'f') drawShapes(ctx, p.ann.shapes, this.cw, this.ch);
+      }
+      if (drawingHere) {
+        drawShapes(ctx, App.current ? [...App.draft, App.current] : App.draft, this.cw, this.ch);
+        if (App.draft[App.drawSel]) drawSelection(ctx, App.draft[App.drawSel], this.cw, this.ch);
+      }
       let a = 0;
       if (r.it.fadeIn && local < 0.5) a = 1 - local / 0.5;
       if (r.it.fadeOut && local > d - 0.5) a = Math.max(a, 1 - (d - local) / 0.5);
@@ -874,6 +965,111 @@ const Montage = {
     }
   },
 
+  // ---------- dibujos en el montaje ----------
+  annsFromAnalysis(clip) {
+    return App.p.annotations.filter((a) => a.t >= clip.in - 0.01 && a.t <= clip.out + 0.01)
+      .map((a) => ({ id: uid(), at: clamp(a.t, clip.in, clip.out - 0.05), dur: a.dur, shapes: JSON.parse(JSON.stringify(a.shapes)) }));
+  },
+  annList(s) {
+    const anns = this.clipAnns(s);
+    const box = el('div', { class: 'small', style: { display: 'flex', flexDirection: 'column', gap: '4px' } });
+    if (!anns.length) box.append(el('span', { class: 'muted', text: 'Sin dibujos. Pon el cabezal en el fotograma y pulsa ✎ Dibujar.' }));
+    const st = this.clipStart(s.id);
+    for (const a of anns) {
+      const p = this.clipParts(s).find((x) => x.k === 'f' && x.ann === a);
+      const dur = el('input', { type: 'number', min: '0.5', max: '60', step: '0.5', value: a.dur, style: { width: '58px' }, title: 'Segundos de pausa' });
+      dur.addEventListener('change', () => { commit(); a.dur = clamp(Number(dur.value) || 3, 0.5, 60); this.render(); this.seek(this.t); });
+      box.append(el('div', { style: { display: 'flex', gap: '4px', alignItems: 'center' } }, [
+        el('span', { text: `✎ ${fmtTime(a.at)} · ${a.shapes.length} elem.`, style: { flex: '1', cursor: 'pointer' }, title: 'Ir a esta pausa', onclick: () => { if (p && st != null) this.seek(st + p.l0 + 0.01); } }),
+        dur, el('span', { class: 'muted', text: 's' }),
+        el('button', { text: '✎', title: 'Editar este dibujo', onclick: () => { if (p && st != null) { this.seek(st + p.l0 + 0.01); setTimeout(() => this.enterDraw(), 150); } } }),
+        el('button', { text: '🗑', title: 'Quitar este dibujo del montaje', onclick: () => { commit(); s.anns = (s.anns || []).filter((x) => x !== a); this.render(); this.seek(Math.min(this.t, this.total())); } }),
+      ]));
+    }
+    return box;
+  },
+  enterDraw() {
+    const r = this.cur;
+    if (!r || r.it.type !== 'clip' || this.t >= r.start + this.dur(r.it)) return toast('Coloca el cabezal sobre un vídeo para dibujar');
+    this.pause();
+    const local = this.t - r.start;
+    const p = this.partAt(r.it, local);
+    const at = p.k === 'f' ? p.at : this.srcAt(r.it, local);
+    const ann = p.k === 'f' ? p.ann : (r.it.anns || []).find((a) => Math.abs(a.at - at) < 0.08);
+    App.montageDraw = { clip: r.it, ann, at };
+    startDrawUI('montage', ann ? ann.shapes : [], ann ? ann.dur : 3);
+  },
+  saveDrawing() {
+    const md = App.montageDraw;
+    if (!md) return exitDraw();
+    commit();
+    const dur = clamp(Number($('#drawDur').value) || 3, 0.5, 60);
+    let ann = md.ann;
+    if (!App.draft.length) { if (ann) md.clip.anns = md.clip.anns.filter((a) => a !== ann); ann = null; }
+    else if (ann) { ann.shapes = App.draft; ann.dur = dur; }
+    else { ann = { id: uid(), at: md.at, dur, shapes: App.draft }; md.clip.anns = [...(md.clip.anns || []), ann]; }
+    App.draft = [];
+    exitDraw();
+    this.sel = md.clip.id;
+    this.render();
+    const st = this.clipStart(md.clip.id);
+    const p = ann && this.clipParts(md.clip).find((x) => x.k === 'f' && x.ann === ann);
+    this.seek(p && st != null ? st + p.l0 + 0.01 : this.t);
+    toast(ann ? 'Dibujo guardado: el montaje se parará aquí también al exportar.' : 'Dibujo quitado');
+  },
+  slowRepeat(s) {
+    commit();
+    const c = { ...JSON.parse(JSON.stringify(s)), id: uid(), speed: 0.5, fadeIn: false };
+    this.m.track.splice(this.m.track.indexOf(s) + 1, 0, c);
+    this.m.texts.push({ id: uid(), type: 'text', text: '🐢 Cámara lenta', sub: '', clip: c.id, offset: 0, dur: Math.min(3, this.dur(c)), ...this.textStyle(), pos: 'top-right', accent: '#facc15' });
+    this.sel = c.id;
+    this.render();
+    this.seek(this.clipStart(c.id));
+  },
+
+  // ---------- separación entre secuencias ----------
+  // mode: 'card' (cortinilla con número), 'black' (fundido a negro) o 'none'
+  applyGaps(mode, silent) {
+    this.m.track = this.m.track.filter((x) => !x.gap);
+    this.m.gap = mode;
+    const tr = this.m.track;
+    const clips = tr.filter((x) => x.type === 'clip');
+    if (mode === 'black') for (const c of clips) { c.fadeIn = true; c.fadeOut = true; }
+    if (mode === 'none') for (const c of clips) { c.fadeIn = false; c.fadeOut = false; }
+    if (mode === 'card') {
+      for (const c of clips) { c.fadeIn = false; c.fadeOut = false; }
+      const out = [];
+      let n = 0;
+      tr.forEach((it, i) => {
+        if (it.type === 'clip') {
+          n++;
+          // Solo entre dos vídeos seguidos (si delante hay un titular o una pausa de botón, ya se nota el cambio)
+          if (i > 0 && tr[i - 1].type === 'clip') {
+            const c = catById(it.cat);
+            out.push({ id: uid(), type: 'title', gap: true, text: `${n} / ${clips.length}`, sub: c ? c.name : (it.name || ''), dur: 1.5, bg: '#0b0f16', fg: '#ffffff', accent: c ? c.color : '#2f8cff', align: 'center', fadeIn: false, fadeOut: false });
+          }
+        }
+        out.push(it);
+      });
+      this.m.track = out;
+    }
+    if (!silent) { this.render(); this.seek(Math.min(this.t, this.total())); toast(mode === 'none' ? 'Sin separación entre secuencias' : 'Separación aplicada entre secuencias'); }
+  },
+  gapDialog() {
+    const sel = el('select', {}, [
+      el('option', { value: 'card', text: 'Cortinilla con el número de secuencia (1,5 s)' }),
+      el('option', { value: 'black', text: 'Fundido a negro al acabar y al empezar cada vídeo' }),
+      el('option', { value: 'none', text: 'Seguidas, sin separación' }),
+    ]);
+    sel.value = this.m.gap || 'card';
+    openModal('Separación entre secuencias', el('div', {}, [
+      el('p', { class: 'muted small', text: 'Para que se note cuándo acaba un vídeo y empieza el siguiente. Se aplica a todo el montaje actual.' }), sel,
+    ]), [
+      { label: 'Cancelar', onClick: () => closeModal() },
+      { label: 'Aplicar', cls: 'accent', onClick: () => { closeModal(); commit(); this.applyGaps(sel.value); } },
+    ], { width: '520px' });
+  },
+
   // ---------- exportar ----------
   async export() {
     if (!this.m.track.length) return toast('La línea de tiempo está vacía');
@@ -890,10 +1086,18 @@ const Montage = {
       }));
       if (it.type === 'clip') {
         const b = this.binItem(it.src);
-        return { type: 'clip', path: b.path, in: it.in, dur: d, fadeIn: it.fadeIn, fadeOut: it.fadeOut, muted: it.muted, overlays };
+        const parts = this.clipParts(it);
+        // Cada trozo lleva los rótulos que le caen encima, con su tiempo local
+        return parts.map((p, i) => {
+          const pd = p.l1 - p.l0;
+          const ovs = overlays.filter((o) => o.from < p.l1 && o.to > p.l0).map((o) => ({ png: o.png, from: Math.max(0, o.from - p.l0), to: Math.min(pd, o.to - p.l0) }));
+          const fadeIn = it.fadeIn && i === 0, fadeOut = it.fadeOut && i === parts.length - 1;
+          if (p.k === 'f') return { type: 'freeze', path: b.path, at: p.at, dur: pd, fadeIn, fadeOut, overlays: [{ png: png((ctx) => drawShapes(ctx, p.ann.shapes, W, H)), from: 0, to: pd }, ...ovs] };
+          return { type: 'clip', path: b.path, in: p.s0, srcDur: p.s1 - p.s0, speed: it.speed || 1, dur: pd, fadeIn, fadeOut, muted: it.muted, overlays: ovs };
+        });
       }
-      return { type: 'still', png: png((ctx) => drawTitleCard(ctx, W, H, it)), dur: d, fadeIn: it.fadeIn, fadeOut: it.fadeOut, overlays };
-    });
+      return [{ type: 'still', png: png((ctx) => drawTitleCard(ctx, W, H, it)), dur: d, fadeIn: it.fadeIn, fadeOut: it.fadeOut, overlays }];
+    }).flat();
     showProgress('Preparando montaje…');
     try {
       const out = await window.api.exportMontage({ segments, W, H, fps: 30, defaultName: `${App.p.name} - montaje` });
@@ -1059,7 +1263,28 @@ function drawCardBackground(ctx, W, H, it) {
   }
 }
 
+// Cortinilla entre secuencias: fondo oscuro liso, número y nombre del botón
+function drawGapCard(ctx, W, H, it) {
+  ctx.save();
+  ctx.fillStyle = it.bg || '#0b0f16';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(255,255,255,.92)';
+  ctx.font = `800 ${Math.round(H * 0.075)}px "Segoe UI", sans-serif`;
+  ctx.fillText(it.text || '', W / 2, H * 0.46);
+  ctx.fillStyle = it.accent || '#2f8cff';
+  ctx.fillRect(W / 2 - W * 0.05, H * 0.53, W * 0.1, Math.max(3, H * 0.007));
+  if (it.sub) {
+    ctx.fillStyle = 'rgba(255,255,255,.7)';
+    ctx.font = `600 ${Math.round(H * 0.038)}px "Segoe UI", sans-serif`;
+    ctx.fillText(it.sub, W / 2, H * 0.6);
+  }
+  ctx.restore();
+}
+
 function drawTitleCard(ctx, W, H, it) {
+  if (it.gap) return drawGapCard(ctx, W, H, it);
   drawCardBackground(ctx, W, H, it);
   const left = it.align === 'left';
   const x = left ? W * 0.08 : W / 2;

@@ -88,7 +88,7 @@ function drawShape(ctx, s, W, H) {
       break;
     }
     case 'player': {
-      const r = 17 * sc;
+      const r = 17 * sc * (s.scale || 1);
       const x = X(s.x), y = Y(s.y);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -98,7 +98,7 @@ function drawShape(ctx, s, W, H) {
       ctx.strokeStyle = '#fff';
       ctx.stroke();
       ctx.fillStyle = isLight(s.color) ? '#111' : '#fff';
-      ctx.font = `bold ${Math.round(17 * sc)}px Segoe UI, sans-serif`;
+      ctx.font = `bold ${Math.round(17 * sc * (s.scale || 1))}px Segoe UI, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(String(s.label || ''), x, y + 1 * sc);
@@ -131,6 +131,119 @@ function drawShapes(ctx, shapes, W, H) {
   // Los focos primero para que el resto se vea encima
   for (const s of shapes) if (s.type === 'spot') drawShape(ctx, s, W, H);
   for (const s of shapes) if (s.type !== 'spot') drawShape(ctx, s, W, H);
+}
+
+// ---------- Edición de formas: caja, asas, selección y arrastre ----------
+let _measureCtx = null;
+function textBox(s, W, H) {
+  const sc = shapeScale(H);
+  const size = Math.round((s.size || 30) * sc);
+  if (!_measureCtx) _measureCtx = document.createElement('canvas').getContext('2d');
+  _measureCtx.font = `bold ${size}px Segoe UI, sans-serif`;
+  const w = _measureCtx.measureText(s.text || '').width;
+  return { x: s.x * W, y: s.y * H, w: Math.max(10, w), h: size * 1.2 };
+}
+
+// Caja en píxeles que ocupa la forma
+function shapeBox(s, W, H) {
+  if (s.type === 'text') return textBox(s, W, H);
+  if (s.type === 'player') { const r = 17 * shapeScale(H) * (s.scale || 1); return { x: s.x * W - r, y: s.y * H - r, w: 2 * r, h: 2 * r }; }
+  if (s.type === 'pen') {
+    const xs = s.pts.map((p) => p[0] * W), ys = s.pts.map((p) => p[1] * H);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
+  const x = Math.min(s.x1, s.x2) * W, y = Math.min(s.y1, s.y2) * H;
+  return { x, y, w: Math.abs(s.x2 - s.x1) * W, h: Math.abs(s.y2 - s.y1) * H };
+}
+
+// Asas para cambiar el tamaño o los extremos (en píxeles)
+function shapeHandles(s, W, H) {
+  switch (s.type) {
+    case 'line': case 'arrow': case 'dash':
+      return [{ k: 'p1', x: s.x1 * W, y: s.y1 * H }, { k: 'p2', x: s.x2 * W, y: s.y2 * H }];
+    case 'ellipse': case 'zone': case 'spot':
+      return [{ k: 'a', x: s.x1 * W, y: s.y1 * H }, { k: 'b', x: s.x2 * W, y: s.y2 * H }, { k: 'c', x: s.x1 * W, y: s.y2 * H }, { k: 'd', x: s.x2 * W, y: s.y1 * H }];
+    case 'text': { const b = textBox(s, W, H); return [{ k: 'size', x: b.x + b.w, y: b.y + b.h }]; }
+    case 'player': { const b = shapeBox(s, W, H); return [{ k: 'size', x: b.x + b.w, y: b.y + b.h }]; }
+    default: return [];
+  }
+}
+
+function segDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const L = dx * dx + dy * dy;
+  const t = L ? clamp(((px - x1) * dx + (py - y1) * dy) / L, 0, 1) : 0;
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+// ¿El punto (px,py en píxeles) toca la forma?
+function hitShape(s, px, py, W, H) {
+  const tol = 10;
+  switch (s.type) {
+    case 'line': case 'arrow': case 'dash': return segDist(px, py, s.x1 * W, s.y1 * H, s.x2 * W, s.y2 * H) < tol;
+    case 'pen': for (let i = 1; i < s.pts.length; i++) if (segDist(px, py, s.pts[i - 1][0] * W, s.pts[i - 1][1] * H, s.pts[i][0] * W, s.pts[i][1] * H) < tol) return true; return false;
+    case 'ellipse': case 'spot': {
+      const b = shapeBox(s, W, H);
+      const rx = Math.max(1, b.w / 2), ry = Math.max(1, b.h / 2);
+      const d = Math.hypot((px - b.x - rx) / rx, (py - b.y - ry) / ry);
+      return d < 1 + tol / Math.min(rx, ry);
+    }
+    default: { const b = shapeBox(s, W, H); return px >= b.x - tol && px <= b.x + b.w + tol && py >= b.y - tol && py <= b.y + b.h + tol; }
+  }
+}
+
+// Índice de la forma de más arriba bajo el punto (o -1)
+function shapeAt(shapes, px, py, W, H) {
+  for (let i = shapes.length - 1; i >= 0; i--) if (hitShape(shapes[i], px, py, W, H)) return i;
+  return -1;
+}
+
+function handleAt(s, px, py, W, H) {
+  for (const h of shapeHandles(s, W, H)) if (Math.hypot(px - h.x, py - h.y) < 11) return h.k;
+  return null;
+}
+
+// Desplaza una forma (dx, dy normalizados)
+function moveShape(s, dx, dy) {
+  if (s.type === 'pen') s.pts = s.pts.map(([x, y]) => [x + dx, y + dy]);
+  else if (s.type === 'text' || s.type === 'player') { s.x += dx; s.y += dy; }
+  else { s.x1 += dx; s.x2 += dx; s.y1 += dy; s.y2 += dy; }
+}
+
+// Arrastra un asa hasta el punto (nx, ny normalizados). orig = copia de la forma al empezar.
+function dragHandle(s, k, nx, ny, W, H, orig) {
+  if (k === 'p1' || k === 'a') { s.x1 = nx; s.y1 = ny; }
+  else if (k === 'p2' || k === 'b') { s.x2 = nx; s.y2 = ny; }
+  else if (k === 'c') { s.x1 = nx; s.y2 = ny; }
+  else if (k === 'd') { s.x2 = nx; s.y1 = ny; }
+  else if (k === 'size') {
+    const b = shapeBox(orig, W, H);
+    const f = clamp(Math.max((nx * W - b.x) / Math.max(1, b.w), (ny * H - b.y) / Math.max(1, b.h)), 0.25, 6);
+    if (s.type === 'text') s.size = clamp(Math.round((orig.size || 30) * f), 10, 160);
+    else s.scale = clamp((orig.scale || 1) * f, 0.4, 4);
+  }
+}
+
+// Marco de selección con sus asas
+function drawSelection(ctx, s, W, H) {
+  const b = shapeBox(s, W, H);
+  ctx.save();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([5, 4]);
+  ctx.strokeRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12);
+  ctx.setLineDash([]);
+  for (const h of shapeHandles(s, W, H)) {
+    ctx.beginPath();
+    ctx.arc(h.x, h.y, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // Renderiza un dibujo en un PNG transparente del tamaño del vídeo (para exportar)

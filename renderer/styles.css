@@ -304,6 +304,8 @@ table.edit input.key { width: 44px; text-align: center; text-transform: uppercas
 #mStage { position: relative; flex: 1; min-height: 120px; overflow: hidden; }
 #mStage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #mCanvas { position: absolute; pointer-events: none; }
+#mCanvas.drawing { pointer-events: auto; cursor: crosshair; z-index: 3; }
+#mStage #drawBar { z-index: 6; }
 .m-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: radial-gradient(circle at 50% 40%, #1b2230, #090b0f); }
 .m-controls { display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: var(--panel); border-top: 1px solid var(--line); }
 .m-controls .play { width: 46px; background: var(--accent); border-color: var(--accent); }
@@ -384,3 +386,5 @@ body.fullstage #analysisView { grid-template-columns: 1fr; height: 100%; }
 .tpl-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(47,140,255,.35); }
 .tpl-card.on span { color: var(--text); }
 .tpl-picker.big { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+
+.m-item.gap { background: #1f2937 !important; color: #cbd5e1; opacity: .85; }

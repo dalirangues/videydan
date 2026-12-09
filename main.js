@@ -441,12 +441,20 @@ ipcMain.handle('export-montage', async (_e, { segments, W, H, fps, defaultName }
       if (s.type === 'clip') {
         if (!probes.has(s.path)) probes.set(s.path, await probe(s.path));
         hasA = probes.get(s.path).hasAudio && !s.muted;
-        args.push('-ss', Math.max(0, s.in).toFixed(3), '-i', s.path);
+        args.push('-ss', Math.max(0, s.in).toFixed(3));
+        if (s.srcDur) args.push('-t', (s.srcDur + 0.1).toFixed(3));
+        args.push('-i', s.path);
+      } else if (s.type === 'freeze') {
+        // Pausa con dibujo: fotograma congelado del vídeo original
+        const p = path.join(tmp, `s${i}_bg.png`);
+        await run(FFMPEG, ['-y', '-ss', Math.max(0, s.at).toFixed(3), '-i', s.path, '-frames:v', '1', p]);
+        args.push('-loop', '1', '-framerate', String(fps), '-i', p);
       } else {
         const p = path.join(tmp, `s${i}_bg.png`);
         writeDataUrl(s.png, p);
         args.push('-loop', '1', '-framerate', String(fps), '-i', p);
       }
+      const speed = s.type === 'clip' ? Math.min(4, Math.max(0.1, Number(s.speed) || 1)) : 1;
       const ovs = s.overlays || [];
       ovs.forEach((o, k) => {
         const p = path.join(tmp, `s${i}_o${k}.png`);
@@ -457,7 +465,8 @@ ipcMain.handle('export-montage', async (_e, { segments, W, H, fps, defaultName }
       if (!hasA) args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
 
       const f = [];
-      f.push(`[0:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}[b0]`);
+      const slow = speed !== 1 ? `setpts=(PTS-STARTPTS)/${speed},` : '';
+      f.push(`[0:v]${slow}scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}[b0]`);
       ovs.forEach((o, k) => {
         f.push(`[${1 + k}:v]scale=${W}:${H}[o${k}];[b${k}][o${k}]overlay=0:0:enable='between(t,${o.from.toFixed(3)},${o.to.toFixed(3)})'[b${k + 1}]`);
       });
@@ -468,6 +477,14 @@ ipcMain.handle('export-montage', async (_e, { segments, W, H, fps, defaultName }
       f.push(`[b${ovs.length}]${vfx}[v]`);
       if (hasA) {
         let afx = 'aresample=48000,aformat=channel_layouts=stereo';
+        if (speed !== 1) {
+          // atempo admite 0,5–2: se encadena para velocidades menores
+          let r = speed;
+          const t = [];
+          while (r < 0.5) { t.push('atempo=0.5'); r /= 0.5; }
+          t.push(`atempo=${r.toFixed(4)}`);
+          afx = `asetpts=PTS-STARTPTS,${t.join(',')},` + afx;
+        }
         if (s.fadeIn) afx += `,afade=t=in:st=0:d=${fd.toFixed(2)}`;
         if (s.fadeOut) afx += `,afade=t=out:st=${(dur - fd).toFixed(3)}:d=${fd.toFixed(2)}`;
         f.push(`[0:a]${afx}[a]`);

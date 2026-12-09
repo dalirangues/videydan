@@ -65,6 +65,7 @@
         </div>
         <div id="drawBar" class="hidden">
           <div class="tools">
+            <button data-tool="select" title="Seleccionar: mover, cambiar tamaño y editar (doble clic en un texto o jugador para cambiarlo)">✥</button>
             <button data-tool="arrow" class="active" title="Flecha (desplazamiento)">➜</button>
             <button data-tool="dash" title="Flecha discontinua (pase)">⇢</button>
             <button data-tool="line" title="Línea">╱</button>
@@ -89,6 +90,7 @@
             <option value="8">Grueso</option>
           </select>
           <button id="drawUndo" title="Deshacer trazo (Ctrl+Z)">↶</button>
+          <button id="drawDelSel" title="Borrar el elemento seleccionado (Supr)">⌫</button>
           <button id="drawClear" title="Borrar todo">Borrar</button>
           <span class="sep"></span>
           <label class="inline">Pausa <input id="drawDur" type="number" min="1" max="30" step="0.5" value="3"> s</label>
@@ -256,6 +258,7 @@
           <button id="mPlay" class="play" title="Reproducir / pausa (Espacio)">▶</button>
           <button id="mEnd" title="Ir al final (Fin)">⏭</button>
           <span id="mTime" class="time">00:00 / 00:00</span>
+          <button id="mDraw" title="Dibujar en el fotograma actual del montaje (pausa con dibujo)">✎ Dibujar</button>
           <span class="grow"></span>
           <button id="mExport" class="accent" title="Exportar el montaje a MP4">⬇ Exportar vídeo</button>
         </div>
@@ -278,6 +281,8 @@
         <button id="mSplit" title="Cortar el clip en el cabezal (S)">✂ Cortar</button>
         <button id="mDup" title="Duplicar (Ctrl+D)">⧉ Duplicar</button>
         <button id="mDel" title="Eliminar (Supr)">🗑 Eliminar</button>
+        <span class="sep"></span>
+        <button id="mGaps" title="Separación entre secuencias: cortinilla con número o fundido a negro">↔ Separación</button>
         <span class="grow"></span>
         <span id="mTotal" class="muted"></span>
         <label class="inline">Zoom <input id="mZoom" type="range" min="4" max="200" step="1" value="30"></label>
