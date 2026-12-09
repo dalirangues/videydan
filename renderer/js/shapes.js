@@ -87,6 +87,27 @@ function drawShape(ctx, s, W, H) {
       ctx.stroke();
       break;
     }
+    case 'cone': {
+      // Ángulo / campo libre: dos líneas desde un punto (el jugador) con el hueco sombreado
+      const ox = X(s.x), oy = Y(s.y), ax = X(s.ax), ay = Y(s.ay), bx = X(s.bx), by = Y(s.by);
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ax, ay); ctx.lineTo(bx, by); ctx.closePath();
+      ctx.fillStyle = hexToRgba(s.color, 0.2);
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ox, oy); ctx.lineTo(bx, by);
+      ctx.stroke();
+      // Arco que marca la abertura
+      const a1 = Math.atan2(ay - oy, ax - ox), a2 = Math.atan2(by - oy, bx - ox);
+      let d = a2 - a1;
+      while (d > Math.PI) d -= 2 * Math.PI;
+      while (d < -Math.PI) d += 2 * Math.PI;
+      const rr = Math.min(Math.hypot(ax - ox, ay - oy), Math.hypot(bx - ox, by - oy)) * 0.22;
+      ctx.lineWidth = Math.max(2 * sc, lw * 0.5);
+      ctx.beginPath(); ctx.arc(ox, oy, Math.max(8 * sc, rr), a1, a1 + d, d < 0); ctx.stroke();
+      break;
+    }
     case 'player': {
       const r = 17 * sc * (s.scale || 1);
       const x = X(s.x), y = Y(s.y);
@@ -148,8 +169,9 @@ function textBox(s, W, H) {
 function shapeBox(s, W, H) {
   if (s.type === 'text') return textBox(s, W, H);
   if (s.type === 'player') { const r = 17 * shapeScale(H) * (s.scale || 1); return { x: s.x * W - r, y: s.y * H - r, w: 2 * r, h: 2 * r }; }
-  if (s.type === 'pen') {
-    const xs = s.pts.map((p) => p[0] * W), ys = s.pts.map((p) => p[1] * H);
+  if (s.type === 'pen' || s.type === 'cone') {
+    const pts = s.type === 'cone' ? [[s.x, s.y], [s.ax, s.ay], [s.bx, s.by]] : s.pts;
+    const xs = pts.map((p) => p[0] * W), ys = pts.map((p) => p[1] * H);
     const x = Math.min(...xs), y = Math.min(...ys);
     return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
   }
@@ -164,6 +186,7 @@ function shapeHandles(s, W, H) {
       return [{ k: 'p1', x: s.x1 * W, y: s.y1 * H }, { k: 'p2', x: s.x2 * W, y: s.y2 * H }];
     case 'ellipse': case 'zone': case 'spot':
       return [{ k: 'a', x: s.x1 * W, y: s.y1 * H }, { k: 'b', x: s.x2 * W, y: s.y2 * H }, { k: 'c', x: s.x1 * W, y: s.y2 * H }, { k: 'd', x: s.x2 * W, y: s.y1 * H }];
+    case 'cone': return [{ k: 'o', x: s.x * W, y: s.y * H }, { k: 'ca', x: s.ax * W, y: s.ay * H }, { k: 'cb', x: s.bx * W, y: s.by * H }];
     case 'text': { const b = textBox(s, W, H); return [{ k: 'size', x: b.x + b.w, y: b.y + b.h }]; }
     case 'player': { const b = shapeBox(s, W, H); return [{ k: 'size', x: b.x + b.w, y: b.y + b.h }]; }
     default: return [];
@@ -182,6 +205,13 @@ function hitShape(s, px, py, W, H) {
   const tol = 10;
   switch (s.type) {
     case 'line': case 'arrow': case 'dash': return segDist(px, py, s.x1 * W, s.y1 * H, s.x2 * W, s.y2 * H) < tol;
+    case 'cone': {
+      const o = [s.x * W, s.y * H], a = [s.ax * W, s.ay * H], b = [s.bx * W, s.by * H];
+      if (segDist(px, py, ...o, ...a) < tol || segDist(px, py, ...o, ...b) < tol) return true;
+      const sg = (p, q, r) => (p[0] - r[0]) * (q[1] - r[1]) - (q[0] - r[0]) * (p[1] - r[1]);
+      const P = [px, py], d1 = sg(P, o, a), d2 = sg(P, a, b), d3 = sg(P, b, o);
+      return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+    }
     case 'pen': for (let i = 1; i < s.pts.length; i++) if (segDist(px, py, s.pts[i - 1][0] * W, s.pts[i - 1][1] * H, s.pts[i][0] * W, s.pts[i][1] * H) < tol) return true; return false;
     case 'ellipse': case 'spot': {
       const b = shapeBox(s, W, H);
@@ -208,12 +238,16 @@ function handleAt(s, px, py, W, H) {
 function moveShape(s, dx, dy) {
   if (s.type === 'pen') s.pts = s.pts.map(([x, y]) => [x + dx, y + dy]);
   else if (s.type === 'text' || s.type === 'player') { s.x += dx; s.y += dy; }
+  else if (s.type === 'cone') { s.x += dx; s.y += dy; s.ax += dx; s.ay += dy; s.bx += dx; s.by += dy; }
   else { s.x1 += dx; s.x2 += dx; s.y1 += dy; s.y2 += dy; }
 }
 
 // Arrastra un asa hasta el punto (nx, ny normalizados). orig = copia de la forma al empezar.
 function dragHandle(s, k, nx, ny, W, H, orig) {
-  if (k === 'p1' || k === 'a') { s.x1 = nx; s.y1 = ny; }
+  if (k === 'o') { s.x = nx; s.y = ny; }
+  else if (k === 'ca') { s.ax = nx; s.ay = ny; }
+  else if (k === 'cb') { s.bx = nx; s.by = ny; }
+  else if (k === 'p1' || k === 'a') { s.x1 = nx; s.y1 = ny; }
   else if (k === 'p2' || k === 'b') { s.x2 = nx; s.y2 = ny; }
   else if (k === 'c') { s.x1 = nx; s.y2 = ny; }
   else if (k === 'd') { s.x2 = nx; s.y1 = ny; }
@@ -244,6 +278,13 @@ function drawSelection(ctx, s, W, H) {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+// Ángulo nuevo: del origen hacia (tx,ty), con una abertura de ±half radianes (en píxeles para que no se deforme)
+function coneFrom(x, y, tx, ty, W, H, half = 0.33) {
+  const dx = (tx - x) * W, dy = (ty - y) * H;
+  const L = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+  return { ax: x + (L * Math.cos(a - half)) / W, ay: y + (L * Math.sin(a - half)) / H, bx: x + (L * Math.cos(a + half)) / W, by: y + (L * Math.sin(a + half)) / H };
 }
 
 // Renderiza un dibujo en un PNG transparente del tamaño del vídeo (para exportar)

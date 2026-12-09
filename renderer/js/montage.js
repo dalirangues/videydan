@@ -23,27 +23,54 @@ const Montage = {
   // Dibujos del clip (dentro de su recorte), por orden
   clipAnns(it) { return (it.anns || []).filter((a) => a.at >= it.in - 0.01 && a.at < it.out - 0.01).sort((a, b) => a.at - b.at); },
   // Trozos del clip en el montaje: vídeo (a su velocidad) y pausas congeladas con dibujo
+  // Tramos a cámara lenta del clip (en segundos del vídeo original), ordenados y recortados al clip
+  clipSlows(it) {
+    return (it.slow || []).map((r) => ({ r, a: Math.max(it.in, r.from), b: Math.min(it.out, r.to) })).filter((x) => x.b - x.a > 0.05).sort((x, y) => x.a - y.a);
+  },
+  // Trozos del clip en el montaje: vídeo (cada uno a su velocidad) y pausas congeladas con dibujo
   clipParts(it) {
-    const sp = it.speed || 1;
+    const base = it.speed || 1;
+    const slows = this.clipSlows(it);
+    const anns = this.clipAnns(it);
+    const cuts = new Set([it.in, it.out]);
+    for (const x of slows) { cuts.add(x.a); cuts.add(x.b); }
+    for (const a of anns) cuts.add(Math.max(it.in, a.at));
+    const pts = [...cuts].sort((a, b) => a - b);
     const parts = [];
-    let cur = it.in, l = 0;
-    for (const a of this.clipAnns(it)) {
-      const at = Math.max(a.at, it.in);
-      if (at > cur + 0.001) { const d = (at - cur) / sp; parts.push({ k: 'v', s0: cur, s1: at, l0: l, l1: l + d }); l += d; cur = at; }
-      const d = clamp(Number(a.dur) || 3, 0.5, 60);
-      parts.push({ k: 'f', ann: a, at, l0: l, l1: l + d });
+    let l = 0;
+    const usedAnn = new Set();
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      for (const an of anns) {
+        if (usedAnn.has(an) || Math.abs(Math.max(it.in, an.at) - a) > 0.0005) continue;
+        usedAnn.add(an);
+        const d = clamp(Number(an.dur) || 3, 0.5, 60);
+        parts.push({ k: 'f', ann: an, at: a, l0: l, l1: l + d });
+        l += d;
+      }
+      const b = pts[i + 1];
+      if (b == null || b - a < 0.001) continue;
+      const mid = (a + b) / 2;
+      const sl = slows.find((x) => mid >= x.a && mid < x.b);
+      const sp = sl ? (Number(sl.r.speed) || 0.5) : base;
+      const d = (b - a) / sp;
+      parts.push({ k: 'v', s0: a, s1: b, sp, slow: sl ? sl.r : null, l0: l, l1: l + d });
       l += d;
     }
-    if (it.out > cur + 0.001) { const d = (it.out - cur) / sp; parts.push({ k: 'v', s0: cur, s1: it.out, l0: l, l1: l + d }); }
     return parts;
+  },
+  // Posición (en el montaje, relativa al clip) de un segundo del vídeo original
+  localAt(it, src) {
+    for (const p of this.clipParts(it)) if (p.k === 'v' && src >= p.s0 - 0.0005 && src <= p.s1 + 0.0005) return p.l0 + (src - p.s0) / p.sp;
+    return 0;
   },
   partAt(it, local) {
     const ps = this.clipParts(it);
     for (const p of ps) if (local >= p.l0 && local < p.l1) return p;
-    return ps[ps.length - 1] || { k: 'v', s0: it.in, s1: it.out, l0: 0, l1: it.out - it.in };
+    return ps[ps.length - 1] || { k: 'v', s0: it.in, s1: it.out, sp: 1, l0: 0, l1: it.out - it.in };
   },
   // Segundo del vídeo original que se ve en un momento del clip
-  srcAt(it, local) { const p = this.partAt(it, local); return p.k === 'f' ? p.at : p.s0 + (local - p.l0) * (it.speed || 1); },
+  srcAt(it, local) { const p = this.partAt(it, local); return p.k === 'f' ? p.at : p.s0 + (local - p.l0) * p.sp; },
   starts() { let s = 0; return this.m.track.map((it) => { const r = { it, start: s }; s += this.dur(it); return r; }); },
   total() { return this.m.track.reduce((a, it) => a + this.dur(it), 0); },
   itemAt(t) {
@@ -93,6 +120,14 @@ const Montage = {
     $('#mPlay').onclick = () => this.toggle();
     $('#mStart').onclick = () => this.seek(0);
     $('#mEnd').onclick = () => this.seek(this.total());
+    $('#mBack').onclick = () => this.seek(this.t - 3);
+    $('#mFwd').onclick = () => this.seek(this.t + 3);
+    $('#mPrevClip').onclick = () => this.jumpClip(-1);
+    $('#mNextClip').onclick = () => this.jumpClip(1);
+    $('#mScrollL').onclick = () => { const sc = $('#mScroll'); sc.scrollLeft -= sc.clientWidth * 0.8; };
+    $('#mScrollR').onclick = () => { const sc = $('#mScroll'); sc.scrollLeft += sc.clientWidth * 0.8; };
+    $('#mFit').onclick = () => this.fit();
+    $('#mSlow').onclick = () => this.addSlow();
     $('#mExport').onclick = () => this.export();
     $('#mAddTitle').onclick = () => this.addTitle();
     $('#mAddText').onclick = () => this.addText();
@@ -517,6 +552,8 @@ const Montage = {
       a.out = src; b.in = src;
       a.anns = (a.anns || []).filter((x) => x.at < src);
       b.anns = (b.anns || []).filter((x) => x.at >= src);
+      a.slow = (a.slow || []).filter((x) => x.from < src).map((x) => ({ ...x, to: Math.min(x.to, src) }));
+      b.slow = (b.slow || []).filter((x) => x.to > src).map((x) => ({ ...x, id: uid(), from: Math.max(x.from, src) }));
     } else { b.dur = a.dur - off; a.dur = off; }
     a.fadeOut = false; b.fadeIn = false;
     this.m.track.splice(this.m.track.indexOf(a) + 1, 0, b);
@@ -548,7 +585,7 @@ const Montage = {
     this.seek(Math.min(this.t, this.total()));
   },
 
-  select(id) { this.sel = id; this.renderTimeline(); this.renderProps(); },
+  select(id) { this.sel = id; this.selSlow = null; this.renderTimeline(); this.renderProps(); },
 
   // ---------- línea de tiempo ----------
   xToTime(clientX) {
@@ -591,6 +628,21 @@ const Montage = {
         el('div', { class: 'du', text: fmtTime(d, true) + (it.muted ? ' · 🔇' : '') + ((it.speed || 1) !== 1 ? ` · 🐢 ${it.speed}×` : '') + (it.type === 'clip' && this.clipAnns(it).length ? ` · ✎${this.clipAnns(it).length}` : '') }),
         el('div', { class: 'h l' }), el('div', { class: 'h r' }),
       ]);
+      if (it.type === 'clip') {
+        for (const x of this.clipSlows(it)) this.slowBand(node, it, x.r, start);
+        for (const p of this.clipParts(it)) {
+          if (p.k !== 'f') continue;
+          const mk = el('div', { class: 'm-ann', style: { left: p.l0 * this.pps + 'px', width: Math.max(6, (p.l1 - p.l0) * this.pps) + 'px' }, title: `Pausa con dibujo (${p.ann.shapes.length} elem. · ${p.ann.dur} s)\nClic: ir · Doble clic: editar` }, [el('span', { text: '✎' })]);
+          // (el doble clic se detecta aquí porque al seleccionar se redibuja la pista)
+          mk.addEventListener('mousedown', (e) => {
+            e.stopPropagation(); e.preventDefault();
+            if (this.sel !== it.id) this.select(it.id);
+            this.seek(start + p.l0 + 0.01);
+            if (e.detail >= 2) setTimeout(() => this.enterDraw(), 150);
+          });
+          node.append(mk);
+        }
+      }
       node.addEventListener('mousedown', (e) => this.itemDown(e, it, node, start));
       tv.append(node);
     }
@@ -705,6 +757,12 @@ const Montage = {
   renderProps() {
     const box = $('#mPropsBody');
     box.innerHTML = '';
+    if (this.selSlow) {
+      const c = this.m.track.find((x) => x.id === this.selSlow.clip);
+      const r = c && (c.slow || []).find((x) => x.id === this.selSlow.id);
+      if (r) { this.slowProps(box, c, r); return; }
+      this.selSlow = null;
+    }
     const s = this.findSel();
     if (!s) {
       box.append(el('p', { class: 'muted', text: 'Selecciona un elemento de la línea de tiempo para ver y cambiar sus propiedades.' }),
@@ -741,10 +799,11 @@ const Montage = {
       ]);
       box.append(el('h4', { text: 'Clip de vídeo', style: { margin: '0 0 10px' } }), form,
         el('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '10px' } }, [
+          el('button', { text: '🐢 Tramo a cámara lenta aquí', title: 'Solo un trozo de la secuencia a cámara lenta, empezando en el cabezal', onclick: () => this.addSlow() }),
           el('button', { text: '🐢 Añadir repetición a cámara lenta', title: 'Pone justo detrás una copia de este clip a 0,5×', onclick: () => this.slowRepeat(s) }),
           s.src === (this.m.bin.find((x) => x.path === App.p.video) || {}).id ? el('button', { text: '↺ Traer de nuevo los dibujos del análisis', title: 'Sustituye los dibujos de este clip por los que tiene ahora el análisis en ese tramo', onclick: () => { commit(); s.anns = this.annsFromAnalysis(s); this.render(); this.seek(this.t); toast(`${s.anns.length} dibujo(s) traídos del análisis`); } }) : null,
         ]),
-        el('p', { class: 'hint', text: 'Para ver solo un trozo a cámara lenta: córtalo con ✂ (S) y cambia la velocidad de ese trozo. Para dibujar, pon el cabezal en el fotograma y pulsa ✎ Dibujar.' }),
+        el('p', { class: 'hint', text: 'Para ver solo un trozo a cámara lenta: pon el cabezal donde empieza y pulsa «🐢 Tramo lento». Aparece una franja verde en el clip: arrástrala o estira sus bordes. Para dibujar, pon el cabezal en el fotograma y pulsa ✎ Dibujar.' }),
         el('p', { class: 'hint', text: 'También puedes recortar arrastrando los bordes del clip en la línea de tiempo.' }));
     } else if (s.type === 'title') {
       form = el('div', { class: 'form' }, [
@@ -863,7 +922,7 @@ const Montage = {
       const local = this.t - r.start;
       const part = this.partAt(r.it, local);
       this.part = part;
-      this.v.playbackRate = r.it.speed || 1;
+      this.v.playbackRate = part.sp || 1;
       this.v.style.visibility = 'visible';
       if (part.k === 'f') {
         // Pausa con dibujo: vídeo congelado
@@ -871,7 +930,7 @@ const Montage = {
         this.v.currentTime = part.at;
         this.clock = performance.now();
       } else {
-        this.v.currentTime = part.s0 + (local - part.l0) * (r.it.speed || 1);
+        this.v.currentTime = part.s0 + (local - part.l0) * part.sp;
         if (play && this.playing) { try { await this.v.play(); } catch { /* nada */ } } else this.v.pause();
       }
     } else {
@@ -895,8 +954,16 @@ const Montage = {
           this.t += dt;
           if (this.t >= start + p.l1 - 0.001) { this.t = start + p.l1; if (this.t >= end - 0.01) this.next(); else this.enter(true); }
         } else if (p && !this.v.paused && this.v.dataset.src) {
-          this.t = start + p.l0 + (this.v.currentTime - p.s0) / (it.speed || 1);
-          if (this.v.currentTime >= p.s1 - 0.02) { this.t = start + p.l1; if (this.t >= end - 0.01) this.next(); else this.enter(true); }
+          this.t = start + p.l0 + (this.v.currentTime - p.s0) / p.sp;
+          if (this.v.currentTime >= p.s1 - 0.02) {
+            this.t = start + p.l1;
+            const ps = this.clipParts(it);
+            const nx = ps.find((x) => Math.abs(x.l0 - p.l1) < 0.001);
+            if (this.t >= end - 0.01) this.next();
+            // Entrar o salir de un tramo lento sin saltos: solo se cambia la velocidad
+            else if (nx && nx.k === 'v' && Math.abs(nx.s0 - p.s1) < 0.001) { this.part = nx; this.v.playbackRate = nx.sp; }
+            else this.enter(true);
+          }
         }
       } else {
         const dt = (now - (this.clock || now)) / 1000;
@@ -938,6 +1005,7 @@ const Montage = {
       if (r.it.type === 'clip' && !drawingHere) {
         const p = this.partAt(r.it, local);
         if (p.k === 'f') drawShapes(ctx, p.ann.shapes, this.cw, this.ch);
+        if (p.k === 'v' && p.slow && p.slow.label !== false) drawSlowBadge(ctx, this.cw, this.ch, p.sp);
       }
       if (drawingHere) {
         drawShapes(ctx, App.current ? [...App.draft, App.current] : App.draft, this.cw, this.ch);
@@ -957,12 +1025,127 @@ const Montage = {
       case 'ArrowLeft': e.preventDefault(); this.seek(this.t - (e.shiftKey ? 1 / 30 : 1)); break;
       case 'ArrowRight': e.preventDefault(); this.seek(this.t + (e.shiftKey ? 1 / 30 : 1)); break;
       case 'Home': this.seek(0); break;
+      case 'PageUp': e.preventDefault(); this.jumpClip(-1); break;
+      case 'l': case 'L': this.addSlow(); break;
+      case 'PageDown': e.preventDefault(); this.jumpClip(1); break;
       case 'End': this.seek(this.total()); break;
       case 'Delete': case 'Backspace': this.remove(); break;
       case 's': case 'S': this.split(); break;
       case 'd': case 'D': if (e.ctrlKey) { e.preventDefault(); this.duplicate(); } break;
       default: break;
     }
+  },
+
+  // ---------- tramos a cámara lenta ----------
+  addSlow() {
+    const r = this.cur;
+    if (!r || r.it.type !== 'clip' || this.t >= r.start + this.dur(r.it)) return toast('Pon el cabezal dentro de una secuencia, donde quieres que empiece la cámara lenta');
+    const it = r.it;
+    const src = this.srcAt(it, this.t - r.start);
+    const inside = this.clipSlows(it).find((x) => src >= x.a && src < x.b);
+    if (inside) { this.selectSlow(it, inside.r); return toast('Ya hay un tramo lento aquí: cambia su velocidad o estíralo'); }
+    // Hasta 2 s de vídeo, sin pisar el siguiente tramo lento ni salirse del clip
+    const nextA = Math.min(it.out, ...this.clipSlows(it).filter((x) => x.a > src).map((x) => x.a));
+    const to = Math.min(src + 2, nextA);
+    if (to - src < 0.2) return toast('No hay sitio para un tramo lento aquí');
+    commit();
+    const sr = { id: uid(), from: src, to, speed: 0.5, label: true };
+    it.slow = [...(it.slow || []), sr];
+    this.selectSlow(it, sr);
+    this.seek(r.start + this.localAt(it, src) + 0.01);
+    toast('Tramo lento añadido (franja verde). Estira sus bordes o arrástralo; la velocidad se cambia a la derecha.', null, 5000);
+  },
+  selectSlow(it, sr) {
+    this.sel = it.id;
+    this.selSlow = { clip: it.id, id: sr.id };
+    this.renderTimeline();
+    this.renderProps();
+  },
+  // Franja del tramo lento en la pista de vídeo: arrastrar para mover, bordes para estirar o encoger
+  slowBand(node, it, sr, start) {
+    const l0 = this.localAt(it, Math.max(it.in, sr.from)), l1 = this.localAt(it, Math.min(it.out, sr.to));
+    const on = this.selSlow && this.selSlow.id === sr.id;
+    const band = el('div', { class: 'm-slow' + (on ? ' on' : ''), style: { left: l0 * this.pps + 'px', width: Math.max(8, (l1 - l0) * this.pps) + 'px' }, title: `Cámara lenta ${sr.speed}× · ${fmtTime(sr.from, true)} – ${fmtTime(sr.to, true)}\nArrastra para moverla · bordes para estirar o encoger` }, [
+      el('span', { text: `🐢 ${String(sr.speed).replace('.', ',')}×` }), el('div', { class: 'sh l' }), el('div', { class: 'sh r' }),
+    ]);
+    band.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation(); e.preventDefault();
+      const edge = e.target.classList.contains('sh') ? (e.target.classList.contains('l') ? 'l' : 'r') : null;
+      if (!on) this.selectSlow(it, sr);
+      const x0 = e.clientX, o = { from: sr.from, to: sr.to };
+      let moved = false;
+      const others = (it.slow || []).filter((x) => x !== sr);
+      const mv = (ev) => {
+        const dx = ev.clientX - x0;
+        if (!moved && Math.abs(dx) < 3) return;
+        if (!moved) { moved = true; commit(); }
+        const ds = (dx / this.pps) * (edge ? (edge === 'r' ? sr.speed : (it.speed || 1)) : sr.speed);
+        // Límites: el propio clip y los tramos vecinos
+        const lo = Math.max(it.in, ...others.filter((x) => x.to <= o.from + 0.001).map((x) => x.to));
+        const hi = Math.min(it.out, ...others.filter((x) => x.from >= o.to - 0.001).map((x) => x.from));
+        if (edge === 'l') sr.from = clamp(o.from + ds, lo, sr.to - 0.2);
+        else if (edge === 'r') sr.to = clamp(o.to + ds, sr.from + 0.2, hi);
+        else { const len = o.to - o.from; sr.from = clamp(o.from + ds, lo, hi - len); sr.to = sr.from + len; }
+        this.renderTimeline();
+        this.renderProps();
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', mv);
+        window.removeEventListener('mouseup', up);
+        if (!moved) this.seek(start + this.localAt(it, Math.max(it.in, sr.from)) + 0.01);
+        else this.seek(Math.min(this.t, this.total()));
+      };
+      window.addEventListener('mousemove', mv);
+      window.addEventListener('mouseup', up);
+    });
+    node.append(band);
+  },
+  slowProps(box, c, r) {
+    let committed = false;
+    const ch = (fn) => () => { if (!committed) { commit(); committed = true; } fn(); this.renderTimeline(); this.seek(Math.min(this.t, this.total())); };
+    const speed = el('div', { class: 'speed-pick' }, [['0.75', '0,75×'], ['0.5', '0,5×'], ['0.33', '0,33×'], ['0.25', '0,25×']].map(([v, t]) =>
+      el('button', { class: Number(v) === Number(r.speed) ? 'accent' : '', text: t, onclick: ch(() => { r.speed = Number(v); this.renderProps(); }) })));
+    const time = (k) => { const x = el('input', { type: 'text', value: fmtTime(r[k], true), style: { width: '90px' } }); x.addEventListener('change', ch(() => { const t = parseTime(x.value); if (!isNaN(t)) r[k] = clamp(t, c.in, c.out); if (r.to - r.from < 0.2) r.to = Math.min(c.out, r.from + 0.2); x.value = fmtTime(r[k], true); })); return x; };
+    const lab = el('input', { type: 'checkbox' });
+    lab.checked = r.label !== false;
+    lab.addEventListener('change', ch(() => { r.label = lab.checked; }));
+    box.append(
+      el('h4', { text: '🐢 Tramo a cámara lenta', style: { margin: '0 0 10px' } }),
+      el('div', { class: 'form' }, [
+        el('label', { text: 'Velocidad' }), speed,
+        el('label', { text: 'Empieza' }), time('from'),
+        el('label', { text: 'Acaba' }), time('to'),
+        el('label', { text: 'Dura' }), el('span', { text: `${fmtTime(r.to - r.from, true)} de juego → ${fmtTime((r.to - r.from) / r.speed, true)} en el vídeo` }),
+        el('label', { text: 'Aviso' }), el('label', { class: 'inline' }, [lab, 'Mostrar «🐢 Cámara lenta» en la esquina']),
+      ]),
+      el('p', { class: 'hint', text: 'Al acabar el tramo el vídeo vuelve solo a velocidad normal. En la línea de tiempo, arrastra la franja verde para moverla o estira sus bordes.' }),
+      el('div', { style: { display: 'flex', gap: '6px', marginTop: '12px', flexWrap: 'wrap' } }, [
+        el('button', { text: '← Volver a la secuencia', onclick: () => { this.selSlow = null; this.renderTimeline(); this.renderProps(); } }),
+        el('button', { class: 'danger', text: '🗑 Quitar tramo lento', onclick: () => { commit(); c.slow = (c.slow || []).filter((x) => x !== r); this.selSlow = null; this.render(); this.seek(Math.min(this.t, this.total())); } }),
+      ]),
+    );
+  },
+
+  // ---------- navegación ----------
+  // Salta al principio de la secuencia (clip) anterior o siguiente
+  jumpClip(dir) {
+    const st = this.starts().filter((r) => r.it.type === 'clip');
+    if (!st.length) return;
+    let target;
+    if (dir > 0) target = st.find((r) => r.start > this.t + 0.05);
+    else { const prev = st.filter((r) => r.start < this.t - 0.5); target = prev[prev.length - 1] || st[0]; }
+    if (!target) return;
+    this.seek(target.start);
+    const sc = $('#mScroll'), x = target.start * this.pps;
+    if (x < sc.scrollLeft || x > sc.scrollLeft + sc.clientWidth - 40) sc.scrollLeft = x - 60;
+  },
+  fit() {
+    const w = ($('#mScroll').clientWidth || 800) - 30;
+    this.pps = clamp(w / Math.max(1, this.total()), 4, 200);
+    $('#mZoom').value = this.pps;
+    this.renderTimeline();
+    $('#mScroll').scrollLeft = 0;
   },
 
   // ---------- dibujos en el montaje ----------
@@ -979,8 +1162,8 @@ const Montage = {
       const p = this.clipParts(s).find((x) => x.k === 'f' && x.ann === a);
       const dur = el('input', { type: 'number', min: '0.5', max: '60', step: '0.5', value: a.dur, style: { width: '58px' }, title: 'Segundos de pausa' });
       dur.addEventListener('change', () => { commit(); a.dur = clamp(Number(dur.value) || 3, 0.5, 60); this.render(); this.seek(this.t); });
-      box.append(el('div', { style: { display: 'flex', gap: '4px', alignItems: 'center' } }, [
-        el('span', { text: `✎ ${fmtTime(a.at)} · ${a.shapes.length} elem.`, style: { flex: '1', cursor: 'pointer' }, title: 'Ir a esta pausa', onclick: () => { if (p && st != null) this.seek(st + p.l0 + 0.01); } }),
+      box.append(el('div', { style: { display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' } }, [
+        el('span', { text: `✎ ${fmtTime(a.at)} · ${a.shapes.length} elem.`, style: { flex: '1 1 100%', cursor: 'pointer' }, title: 'Ir a esta pausa', onclick: () => { if (p && st != null) this.seek(st + p.l0 + 0.01); } }),
         dur, el('span', { class: 'muted', text: 's' }),
         el('button', { text: '✎', title: 'Editar este dibujo', onclick: () => { if (p && st != null) { this.seek(st + p.l0 + 0.01); setTimeout(() => this.enterDraw(), 150); } } }),
         el('button', { text: '🗑', title: 'Quitar este dibujo del montaje', onclick: () => { commit(); s.anns = (s.anns || []).filter((x) => x !== a); this.render(); this.seek(Math.min(this.t, this.total())); } }),
@@ -996,6 +1179,22 @@ const Montage = {
     const p = this.partAt(r.it, local);
     const at = p.k === 'f' ? p.at : this.srcAt(r.it, local);
     const ann = p.k === 'f' ? p.ann : (r.it.anns || []).find((a) => Math.abs(a.at - at) < 0.08);
+    // Si el clip ya tiene dibujos y no estamos encima de uno, preguntar cuál editar o crear uno nuevo
+    const others = this.clipAnns(r.it);
+    if (!ann && others.length) {
+      const goEdit = (a) => {
+        closeModal();
+        const fp = this.clipParts(r.it).find((x) => x.k === 'f' && x.ann === a);
+        this.seek(r.start + fp.l0 + 0.01);
+        setTimeout(() => { App.montageDraw = { clip: r.it, ann: a, at: a.at }; startDrawUI('montage', a.shapes, a.dur); }, 200);
+      };
+      openModal('Dibujos de esta secuencia', el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, [
+        el('p', { class: 'muted small', text: 'El cabezal no está justo en la pausa de un dibujo. ¿Qué quieres hacer?' }),
+        ...others.map((a) => el('button', { class: 'wide', text: `✎ Editar el dibujo de ${fmtTime(a.at)} (${a.shapes.length} elemento${a.shapes.length > 1 ? 's' : ''})`, onclick: () => goEdit(a) })),
+        el('button', { class: 'wide', text: '＋ Nuevo dibujo en este fotograma', onclick: () => { closeModal(); App.montageDraw = { clip: r.it, ann: null, at }; startDrawUI('montage', [], 3); } }),
+      ]), [{ label: 'Cancelar', onClick: () => closeModal() }], { width: '460px' });
+      return;
+    }
     App.montageDraw = { clip: r.it, ann, at };
     startDrawUI('montage', ann ? ann.shapes : [], ann ? ann.dur : 3);
   },
@@ -1093,7 +1292,8 @@ const Montage = {
           const ovs = overlays.filter((o) => o.from < p.l1 && o.to > p.l0).map((o) => ({ png: o.png, from: Math.max(0, o.from - p.l0), to: Math.min(pd, o.to - p.l0) }));
           const fadeIn = it.fadeIn && i === 0, fadeOut = it.fadeOut && i === parts.length - 1;
           if (p.k === 'f') return { type: 'freeze', path: b.path, at: p.at, dur: pd, fadeIn, fadeOut, overlays: [{ png: png((ctx) => drawShapes(ctx, p.ann.shapes, W, H)), from: 0, to: pd }, ...ovs] };
-          return { type: 'clip', path: b.path, in: p.s0, srcDur: p.s1 - p.s0, speed: it.speed || 1, dur: pd, fadeIn, fadeOut, muted: it.muted, overlays: ovs };
+          if (p.slow && p.slow.label !== false) ovs.unshift({ png: png((ctx) => drawSlowBadge(ctx, W, H, p.sp)), from: 0, to: pd });
+          return { type: 'clip', path: b.path, in: p.s0, srcDur: p.s1 - p.s0, speed: p.sp, dur: pd, fadeIn, fadeOut, muted: it.muted, overlays: ovs };
         });
       }
       return [{ type: 'still', png: png((ctx) => drawTitleCard(ctx, W, H, it)), dur: d, fadeIn: it.fadeIn, fadeOut: it.fadeOut, overlays }];
@@ -1261,6 +1461,26 @@ function drawCardBackground(ctx, W, H, it) {
     ctx.drawImage(im, W * 0.97 - w, H - h, w, h);
     ctx.restore();
   }
+}
+
+// Aviso «Cámara lenta» en la esquina superior derecha
+function drawSlowBadge(ctx, W, H, sp) {
+  const sc = H / 720;
+  const txt = `🐢 Cámara lenta ${String(Math.round(sp * 100) / 100).replace('.', ',')}×`;
+  ctx.save();
+  ctx.font = `700 ${Math.round(22 * sc)}px "Segoe UI", "Segoe UI Emoji", sans-serif`;
+  const w = ctx.measureText(txt).width + 28 * sc, h = 40 * sc;
+  const x = W - w - 24 * sc, y = 24 * sc;
+  ctx.fillStyle = 'rgba(15,23,42,.82)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, 10 * sc); else ctx.rect(x, y, w, h);
+  ctx.fill();
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(x, y, 5 * sc, h);
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(txt, x + 16 * sc, y + h / 2 + 1);
+  ctx.restore();
 }
 
 // Cortinilla entre secuencias: fondo oscuro liso, número y nombre del botón

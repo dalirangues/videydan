@@ -73,6 +73,7 @@
             <button data-tool="ellipse" title="Círculo">◯</button>
             <button data-tool="zone" title="Zona">▭</button>
             <button data-tool="spot" title="Foco (oscurece el resto)">◉</button>
+            <button data-tool="cone" title="Ángulo / campo libre: arrastra desde el jugador hacia donde tiene espacio. Luego, con ✥, mueve el origen o cada línea para cambiar la abertura y el largo">∠</button>
             <button data-tool="player" title="Jugador numerado">①</button>
             <button data-tool="text" title="Texto">T</button>
           </div>
@@ -257,6 +258,10 @@
           <button id="mStart" title="Ir al inicio (Inicio)">⏮</button>
           <button id="mPlay" class="play" title="Reproducir / pausa (Espacio)">▶</button>
           <button id="mEnd" title="Ir al final (Fin)">⏭</button>
+          <button id="mPrevClip" title="Ir a la secuencia anterior (Re Pág)">⏴ Anterior</button>
+          <button id="mBack" title="Retroceder 3 s (←)">−3 s</button>
+          <button id="mFwd" title="Avanzar 3 s (→)">+3 s</button>
+          <button id="mNextClip" title="Ir a la secuencia siguiente (Av Pág)">Siguiente ⏵</button>
           <span id="mTime" class="time">00:00 / 00:00</span>
           <button id="mDraw" title="Dibujar en el fotograma actual del montaje (pausa con dibujo)">✎ Dibujar</button>
           <span class="grow"></span>
@@ -278,6 +283,7 @@
         <button id="mAddText" title="Añadir un rótulo sobre el vídeo en el punto actual">+ Rótulo</button>
         <button id="mAddNote" title="Añadir un texto explicativo (cuadro de nota) sobre el vídeo en el punto actual">+ Texto explicativo</button>
         <span class="sep"></span>
+        <button id="mSlow" title="Tramo a cámara lenta desde el cabezal (L). Luego estíralo en la línea de tiempo">🐢 Tramo lento</button>
         <button id="mSplit" title="Cortar el clip en el cabezal (S)">✂ Cortar</button>
         <button id="mDup" title="Duplicar (Ctrl+D)">⧉ Duplicar</button>
         <button id="mDel" title="Eliminar (Supr)">🗑 Eliminar</button>
@@ -285,6 +291,9 @@
         <button id="mGaps" title="Separación entre secuencias: cortinilla con número o fundido a negro">↔ Separación</button>
         <span class="grow"></span>
         <span id="mTotal" class="muted"></span>
+        <button id="mScrollL" title="Desplazar la línea de tiempo a la izquierda">◀</button>
+        <button id="mScrollR" title="Desplazar la línea de tiempo a la derecha">▶</button>
+        <button id="mFit" title="Ver todo el montaje en la línea de tiempo">Ajustar</button>
         <label class="inline">Zoom <input id="mZoom" type="range" min="4" max="200" step="1" value="30"></label>
       </div>
       <div id="mTracks">

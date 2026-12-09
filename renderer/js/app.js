@@ -987,6 +987,8 @@ function startDrawUI(host, shapes, dur) {
   App.drawing = true;
   App.playerNum = 1 + App.draft.filter((s) => s.type === 'player').length;
   $('#drawDur').value = dur || 3;
+  // Si ya hay dibujo, empezar con ✥ Seleccionar para poder moverlo y cambiarlo
+  if (App.draft.length) { App.tool = 'select'; $$('#drawBar .tools button').forEach((x) => x.classList.toggle('active', x.dataset.tool === 'select')); }
   const bar = $('#drawBar');
   (host === 'montage' ? $('#mStage') : App.drawBarHome).append(bar);
   bar.classList.remove('hidden');
@@ -1086,7 +1088,8 @@ async function ovDown(ev) {
     if (t) { App.draft.push({ type: 'text', x, y, text: t, size: 30, ...base }); App.drawSel = App.draft.length - 1; drawRender(); }
     return;
   }
-  App.current = App.tool === 'pen' ? { type: 'pen', pts: [[x, y]], ...base } : { type: App.tool, x1: x, y1: y, x2: x, y2: y, ...base };
+  if (App.tool === 'cone') App.current = { type: 'cone', x, y, ax: x, ay: y, bx: x, by: y, tx: x, ty: y, ...base };
+  else App.current = App.tool === 'pen' ? { type: 'pen', pts: [[x, y]], ...base } : { type: App.tool, x1: x, y1: y, x2: x, y2: y, ...base };
   ev.currentTarget.setPointerCapture(ev.pointerId);
 }
 function ovMove(ev) {
@@ -1110,6 +1113,7 @@ function ovMove(ev) {
     return;
   }
   if (App.current.type === 'pen') App.current.pts.push([x, y]);
+  else if (App.current.type === 'cone') { const { W, H } = ovSize(ev); Object.assign(App.current, { tx: x, ty: y }, coneFrom(App.current.x, App.current.y, x, y, W, H)); }
   else { App.current.x2 = x; App.current.y2 = y; }
   drawRender();
 }
@@ -1118,7 +1122,8 @@ function ovUp() {
   const s = App.current;
   if (!s) return;
   App.current = null;
-  const big = s.type === 'pen' ? s.pts.length > 2 : Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > 0.01;
+  if (s.type === 'cone') { delete s.tx; delete s.ty; }
+  const big = s.type === 'pen' ? s.pts.length > 2 : s.type === 'cone' ? Math.hypot(s.ax - s.x, s.ay - s.y) > 0.02 : Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > 0.01;
   if (big) { App.draft.push(s); App.drawSel = App.draft.length - 1; }
   drawRender();
 }
